@@ -27,6 +27,7 @@ class TemplateStatus(str, Enum):
     ACTIVE = "active"
     SUSPENDED = "suspended"
     REVOKED = "revoked"
+    DELETED = "deleted"
 
 
 @dataclass(frozen=True)

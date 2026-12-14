@@ -86,15 +86,21 @@ def decrypt_active_references(crypto: TemplateCrypto, encrypted_records: list[di
             template_format=rec["template_format"],
             engine_version=rec["engine_version"],
         )
-        active.append(
-            {
-                "patient_id": rec["patient_id"],
-                "status": "active",
-                "template_bytes": template_bytes,
-                "template_format": rec["template_format"],
-                "engine_version": rec["engine_version"],
-            }
-        )
+        active_record = {
+            "patient_id": rec["patient_id"],
+            "status": "active",
+            "template_bytes": template_bytes,
+            "template_format": rec["template_format"],
+            "engine_version": rec["engine_version"],
+        }
+        # Les enregistrements issus du stockage métier peuvent aussi porter
+        # la modalité, l'hôpital et le nom du moteur. Les clés sont
+        # optionnelles pour conserver la compatibilité avec le contrat E2
+        # historique utilisé par les tests et les moteurs faciaux.
+        for field_name in ("reference_id", "gallery_id", "hospital_id", "modality", "engine_name"):
+            if field_name in rec:
+                active_record[field_name] = rec[field_name]
+        active.append(active_record)
     return active
 
 
