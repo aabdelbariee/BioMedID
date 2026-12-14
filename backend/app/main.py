@@ -15,13 +15,15 @@ from typing import Any
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from backend.app.api.dependencies import AppContext
-from backend.app.api.routers import auth, emergencies, patients, references
+from backend.app.api.routers import auth, dashboard, emergencies, patients, references
 from backend.app.api.schemas import HealthResponse
 from backend.app.database import open_database
+from backend.app.fusion.calibration import CalibrationProfile
+from backend.app.fusion.service import ValidatedDecisionSettings
 from backend.app.security.access import SecurityServices
 from backend.app.security.config import ConfigurationError, SecuritySettings
 from backend.app.security.deps import install_exception_handlers
@@ -73,6 +75,9 @@ def create_app(
     fingerprint_extractor: Any | None = None,
     fingerprint_matcher: Any | None = None,
     fingerprint_jar_file: str | None = None,
+    fingerprint_profile: CalibrationProfile | None = None,
+    face_profile: CalibrationProfile | None = None,
+    validated_settings: ValidatedDecisionSettings | None = None,
     java_executable: str = "java",
     timeout_seconds: int = 60,
 ) -> FastAPI:
@@ -83,6 +88,19 @@ def create_app(
     déterministes. En production ils peuvent rester ``None`` et seront chargés
     uniquement au premier appel de la modalité concernée.
     """
+    # Aucun seuil implicite. Seule l'application serveur fournit les profils validés.
+    if any(item is not None for item in (fingerprint_profile, face_profile, validated_settings)):
+        if validated_settings is None or fingerprint_profile is None:
+            raise ValueError("INCOMPLETE_FINGERPRINT_CONFIGURATION")
+        validated_settings.validate(multimodal=face_profile is not None)
+        fingerprint_profile.validate()
+        if (fingerprint_profile.modality != "fingerprint"
+                or fingerprint_profile.profile_id != validated_settings.fingerprint_profile_id):
+            raise ValueError("FINGERPRINT_PROFILE_ID_MISMATCH")
+        if face_profile is not None:
+            face_profile.validate()
+            if face_profile.modality != "face" or face_profile.profile_id != validated_settings.face_profile_id:
+                raise ValueError("FACE_PROFILE_ID_MISMATCH")
     resolved = settings or SecuritySettings.from_env()
     path = db_path if db_path is not None else resolved.db_path
     conn = open_database(path)
@@ -154,7 +172,7 @@ def create_app(
                 "img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; "
                 "object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'",
             )
-        if request.url.path == "/" or request.url.path.endswith(".html"):
+        if not request.url.path.startswith("/assets/"):
             response.headers.setdefault("Cache-Control", "no-store")
         return response
 
@@ -181,14 +199,20 @@ def create_app(
 
     application.include_router(build_security_router(security, include_summary_access=False))
     application.include_router(auth.build_router())
+    application.include_router(dashboard.build_router())
     application.include_router(patients.build_router())
-    application.include_router(emergencies.build_router())
+    application.include_router(emergencies.build_router(
+        fingerprint_profile=fingerprint_profile, face_profile=face_profile,
+        validated_settings=validated_settings,
+    ))
     application.include_router(references.build_router())
     frontend_dir = Path(__file__).resolve().parents[2] / "frontend"
-    if frontend_dir.is_dir():
-        # Le montage est placé après les routes API : les endpoints restent
-        # prioritaires et la racine sert uniquement l'interface statique.
-        application.mount("/", StaticFiles(directory=str(frontend_dir), html=True), name="frontend")
+    if (frontend_dir / "index.html").is_file():
+        @application.get("/", include_in_schema=False)
+        def frontend() -> FileResponse:
+            return FileResponse(frontend_dir / "index.html")
+
+        application.mount("/assets", StaticFiles(directory=frontend_dir / "assets"), name="assets")
     return application
 
 

@@ -89,7 +89,10 @@ def build_security_router(
 
     @router.get("/audit/events")
     def audit_events(actor: Auditor) -> dict:
-        return {"events": services.audit.read_events(actor.role)}
+        return {
+            "events": services.audit.read_events(actor.role),
+            "integrity": services.audit.verify_audit_chain(),
+        }
 
     @router.patch("/staff/{staff_id}/status")
     def staff_status(staff_id: str, body: StaffStatusRequest, actor: Admin) -> dict:

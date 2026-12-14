@@ -20,6 +20,7 @@ from __future__ import annotations
 import sqlite3
 import time
 import uuid
+from datetime import UTC, datetime
 
 from backend.app.security.audit import AuditAction, AuditLogger
 from backend.app.security.config import SecuritySettings
@@ -72,6 +73,28 @@ class AuthorizationService:
         ).fetchone()
         if row is None or row["hospital_id"] != actor.hospital_id or row["status"] != "open":
             raise SearchNotAuthorizedError("Aucune autorisation valide pour ce cas")
+
+    def case_status(self, actor: Actor, case_id: str) -> dict:
+        """Information indicative uniquement, sans divulguer le code de recherche."""
+        require_permission(actor.role, Permission.SEARCH_1N)
+        _require_mfa(actor)
+        now = time.time()
+        row = self._conn.execute(
+            "SELECT a.status, a.expires_at FROM search_authorizations a "
+            "JOIN emergency_cases c ON c.case_id = a.case_id "
+            "JOIN staff s ON s.staff_id = a.doctor_id AND s.status = 'active' "
+            "WHERE c.hospital_id = ? AND c.case_id = ? AND c.status = 'open' "
+            "AND a.issued_at <= ? AND (a.status <> 'active' OR a.consumed_at IS NULL) "
+            "ORDER BY (a.status = 'active' AND a.expires_at > ?) DESC, a.issued_at DESC LIMIT 1",
+            (actor.hospital_id, case_id, now, now),
+        ).fetchone()
+        status, expiry = "none", None
+        if row and row["status"] == "active":
+            status = "active" if row["expires_at"] > now else "expired"
+            expiry = datetime.fromtimestamp(row["expires_at"], UTC).isoformat()
+        elif row and row["status"] == "consumed":
+            status = "consumed"
+        return {"authorization_status": status, "authorization_expires_at": expiry}
 
     @staticmethod
     def _resolve_ttl(ttl: int | None, default: int) -> int:

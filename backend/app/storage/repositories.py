@@ -956,6 +956,22 @@ class StorageRepository:
             raise LookupError("SEARCH_RESULT_NOT_FOUND")
         return SearchResult.from_row(row)
 
+    def medical_review_results(
+        self, *, case_id: str, hospital_id: str, doctor_id: str,
+    ) -> list[dict]:
+        """Projection minimale des recherches autorisées par ce médecin."""
+        rows = self._conn.execute(
+            "SELECT r.result_id, r.decision, r.candidate_id, r.identity_status, "
+            "r.score_type, r.score, r.mode, r.reason_code, r.created_at "
+            "FROM search_results r JOIN emergency_cases c USING (case_id) "
+            "JOIN search_authorizations a ON a.authorization_id = r.authorization_id "
+            "AND a.case_id = r.case_id "
+            "WHERE c.case_id = ? AND c.hospital_id = ? AND a.doctor_id = ? "
+            "AND c.status = 'open' ORDER BY r.created_at DESC, r.rowid DESC",
+            (case_id, hospital_id, doctor_id),
+        )
+        return [dict(row) for row in rows]
+
     def list_search_results(self, *, case_id: str, hospital_id: str) -> list[SearchResult]:
         case = self.get_case(case_id, hospital_id=hospital_id)
         rows = self._conn.execute(

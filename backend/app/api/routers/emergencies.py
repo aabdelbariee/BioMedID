@@ -4,15 +4,29 @@ from typing import Annotated
 from fastapi import APIRouter, File, Form, Query, Request, UploadFile
 
 from backend.app.api.dependencies import get_context, read_upload
-from backend.app.api.schemas import CaseCreate, CaseResponse, SummaryAccessApiRequest
+from backend.app.api.schemas import (
+    CaseCreate,
+    CaseResponse,
+    CaseWithAuthorization,
+    MedicalReview,
+    SummaryAccessApiRequest,
+)
+from backend.app.fusion.calibration import CalibrationProfile
+from backend.app.fusion.service import ValidatedDecisionSettings
 from backend.app.security.deps import SecurityDeps
+from backend.app.security.errors import ServiceUnavailableError
 from backend.app.security.rbac import Permission
 
 FACE_TYPES = frozenset({"image/jpeg", "image/png", "image/webp"})
 FINGER_TYPES = frozenset({"image/tiff", "image/png", "image/jpeg"})
 
 
-def build_router() -> APIRouter:
+def build_router(
+    *,
+    fingerprint_profile: CalibrationProfile | None = None,
+    face_profile: CalibrationProfile | None = None,
+    validated_settings: ValidatedDecisionSettings | None = None,
+) -> APIRouter:
     router = APIRouter(tags=["urgences"])
 
     @router.post("/emergencies", response_model=CaseResponse, summary="Créer un cas d'urgence")
@@ -49,6 +63,12 @@ def build_router() -> APIRouter:
         except ValueError as exc:
             from backend.app.security.errors import InputValidationError
             raise InputValidationError("Horodatage invalide") from exc
+        if fp_bytes is not None and (
+            not context.identification.fingerprint_jar_file
+            or fingerprint_profile is None or validated_settings is None
+            or (face_bytes is not None and face_profile is None)
+        ):
+            raise ServiceUnavailableError("Recherche par empreinte non configurée")
         return context.identification.search(
             actor,
             case_id=case_id,
@@ -60,13 +80,30 @@ def build_router() -> APIRouter:
             face_mime_type=face_mime,
             fingerprint_image=fp_bytes,
             fingerprint_mime_type=fp_mime or "image/tiff",
+            fingerprint_profile=fingerprint_profile,
+            face_profile=face_profile,
+            validated_settings=validated_settings,
         )
 
-    @router.get("/emergencies/{case_id}", response_model=CaseResponse, summary="Lire un cas d'urgence")
-    def get_case(case_id: str, request: Request) -> CaseResponse:
+    @router.get("/emergencies/{case_id}", summary="Lire un cas d'urgence")
+    def get_case(case_id: str, request: Request) -> CaseWithAuthorization:
         context = get_context(request)
         actor = SecurityDeps(context.security).require_permission(Permission.SEARCH_1N)(request)
-        return CaseResponse(**context.emergencies.get(actor, case_id))
+        case = context.emergencies.get(actor, case_id)
+        return CaseWithAuthorization(**case, **context.security.authz.case_status(actor, case_id))
+
+    @router.get("/emergencies/{case_id}/review", summary="Consulter ses décisions médicales")
+    def review(case_id: str, request: Request) -> MedicalReview:
+        context = get_context(request)
+        actor = SecurityDeps(context.security).require_permission(Permission.AUTHORIZE_SEARCH)(request)
+        case = context.repository.get_case(case_id, hospital_id=actor.hospital_id)
+        return MedicalReview(
+            case_id=case.case_id, gallery_id=case.gallery_id,
+            status=case.status, created_at=case.created_at,
+            results=context.repository.medical_review_results(
+                case_id=case.case_id, hospital_id=actor.hospital_id, doctor_id=actor.staff_id,
+            ),
+        )
 
     @router.post("/emergencies/{case_id}/summary-access", summary="Demander l'accès au résumé")
     def request_summary_access(case_id: str, body: SummaryAccessApiRequest, request: Request) -> dict:

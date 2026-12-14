@@ -10,6 +10,7 @@ from backend.app.api.schemas import (
     PatientResponse,
 )
 from backend.app.security.deps import SecurityDeps
+from backend.app.security.errors import ServiceUnavailableError
 from backend.app.security.rbac import Permission
 
 FACE_TYPES = frozenset({"image/jpeg", "image/png", "image/webp"})
@@ -57,6 +58,8 @@ def build_router() -> APIRouter:
         actor = SecurityDeps(context.security).require_permission(Permission.ENROLL)(request)
         face_bytes, face_mime = await read_upload(face, allowed_types=FACE_TYPES)
         fp_bytes, fp_mime = await read_upload(fingerprint, allowed_types=FINGER_TYPES)
+        if fp_bytes is not None and not context.enrollment.fingerprint_jar_file:
+            raise ServiceUnavailableError("Enrôlement par empreinte non configuré")
         result = context.enrollment.enroll(
             actor,
             patient_id=patient_id,
