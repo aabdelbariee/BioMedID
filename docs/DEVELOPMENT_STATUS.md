@@ -1,5 +1,22 @@
 # État du développement au 14 décembre 2026
 
+## Mission 04 — orchestration sécurisée réalisée localement
+
+Les services `EnrollmentService`, `ReferenceManagementService`,
+`EmergencyCaseService`, `IdentificationService` et `MedicalSummaryService`
+relient maintenant E1/E2/E3 au stockage E4. Les contrôles MFA/RBAC, la portée
+hôpital/galerie, l'ordre anti-rejeu → autorisation → déchiffrement → moteur,
+la persistance des résultats et le second grant médical sont orchestrés sans
+exposer de biométrie. Les paramètres expérimentaux restent bloqués par défaut.
+
+Le lien serveur `summary_access_bindings` rattache chaque accès résumé à un
+résultat candidat stocké ; une décision inconclusive ne peut pas ouvrir de
+résumé. Le rapport est dans [SERVICE_INTEGRATION.md](SERVICE_INTEGRATION.md).
+Les 9 tests de services et les 292 tests backend hors fixture de visage réelle
+passent ; aucune donnée originale de décembre n'a été utilisée.
+
+Les routes FastAPI et le frontend restent à câbler dans une mission ultérieure.
+
 ## Mission 03 — persistance métier réalisée localement
 
 Le schéma E4 est maintenant ajouté à côté du schéma E2 existant, sans
@@ -40,8 +57,9 @@ rapport détaillé est dans [E1_FINGERPRINT_ENGINE.md](E1_FINGERPRINT_ENGINE.md)
 et le journal des fichiers dans [INTEGRATION_CHANGELOG.md](INTEGRATION_CHANGELOG.md).
 
 Le commit de la Mission 02 était local uniquement ; cette note décrit l’état
-au moment de sa clôture. La Mission 03 est documentée ci-dessus et reste elle
-aussi locale jusqu’à une demande explicite de publication.
+au moment de sa clôture. La Mission 03 documentée ci-dessus a depuis été
+publiée sur le fork personnel ; le commit de la Mission 04 reste local jusqu’à
+une demande explicite de publication.
 
 **Mission 01 réalisée.** Le poste dispose d’une branche d’intégration locale, de trois environnements Python et d’un moteur SourceAFIS reconstruit avec Java 17. Les deux livraisons sont préservées. Le code applicatif, les tests et les dépendances suivis par Git sont ceux du commit `4290fbc`.
 
@@ -50,7 +68,7 @@ aussi locale jusqu’à une demande explicite de publication.
 | E1 · Empreinte | Intégration sélective terminée. SourceAFIS 3.18.1, extraction PNG/TIFF, comparaison de gabarits en mémoire, filtrage du cycle de vie, contrat `ModalityScores`, évaluateur open-set et smoke test synthétique. | Exécuter l’évaluation sur captures originales uniquement après vérification des droits ; calibrer ensuite les seuils sur une validation séparée. |
 | E2 · Sécurité | Sur main. Argon2id, TOTP, sessions, cinq rôles, AES-GCM/HKDF avec AAD, anti-rejeu, autorisation médicale, accès séparé au résumé et audit. 139 tests réussis, couverture 96 %. | Relier les contrôles à la base métier, aux vrais moteurs locaux et aux routes du parcours. La preuve HTTP actuelle utilise une application de test. |
 | E3 · Visage et fusion | MTCNN/FaceNet, gabarit facial normalisé de 512 float32, cosinus, rejet des cas faibles ou ambigus, contrats de scores, modes dégradés et réponse minimale. Décembre ajoute le remappage, les planchers et la recapture. | Reproduire les essais sur captures autorisées, retrouver ou régénérer les huit fichiers d’entrée du rapport, distinguer la démo chimérique d’une évaluation réellement appariée. |
-| E4 · Application | Schémas SQLite E2 + E4, migrations, dépôt transactionnel, stockage de références AES-GCM et seed de patients fictifs. | Point d’entrée ASGI, routes d’enrôlement/recherche, branchement complet MFA/RBAC → moteur → résultat, parcours frontend et tests de bout en bout. |
+| E4 · Application | Schémas SQLite E2 + E4, migrations, dépôt transactionnel, services d’enrôlement/recherche/cas/résumé et seed de patients fictifs. | Point d’entrée ASGI, routes d’enrôlement/recherche, parcours frontend et tests HTTP de bout en bout. |
 
 ## Lecture des résultats pour la prochaine mission
 

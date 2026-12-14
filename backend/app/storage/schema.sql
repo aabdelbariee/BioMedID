@@ -119,6 +119,19 @@ CREATE TABLE IF NOT EXISTS medical_summaries (
     CHECK (length(trim(emergency_notes)) > 0)
 );
 
+CREATE TABLE IF NOT EXISTS summary_access_bindings (
+    grant_id     TEXT PRIMARY KEY REFERENCES summary_access_grants(grant_id) ON DELETE CASCADE,
+    result_id    TEXT NOT NULL UNIQUE REFERENCES search_results(result_id),
+    case_id      TEXT NOT NULL REFERENCES emergency_cases(case_id),
+    candidate_id TEXT NOT NULL REFERENCES patients(patient_id),
+    hospital_id  TEXT NOT NULL REFERENCES hospitals(hospital_id),
+    created_at   TEXT NOT NULL,
+    CHECK (length(trim(grant_id)) > 0),
+    CHECK (length(trim(result_id)) > 0),
+    CHECK (length(trim(case_id)) > 0),
+    CHECK (length(trim(candidate_id)) > 0)
+);
+
 CREATE UNIQUE INDEX IF NOT EXISTS uq_active_reference_per_subject_modality
     ON biometric_references(patient_id, gallery_id, modality)
     WHERE status = 'active';
@@ -133,6 +146,8 @@ CREATE INDEX IF NOT EXISTS idx_cases_hospital_status
     ON emergency_cases(hospital_id, status);
 CREATE INDEX IF NOT EXISTS idx_results_case_created
     ON search_results(case_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_summary_bindings_result
+    ON summary_access_bindings(result_id);
 
 CREATE TRIGGER IF NOT EXISTS trg_patient_lifecycle
 BEFORE UPDATE OF status ON patients
@@ -217,6 +232,20 @@ WHEN (
 )
 BEGIN
     SELECT RAISE(ABORT, 'INVALID_RESULT_SCOPE');
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_summary_binding_scope_insert
+BEFORE INSERT ON summary_access_bindings
+WHEN (
+    (SELECT decision FROM search_results WHERE result_id = NEW.result_id) != 'candidate' OR
+    (SELECT candidate_id FROM search_results WHERE result_id = NEW.result_id) != NEW.candidate_id OR
+    (SELECT case_id FROM search_results WHERE result_id = NEW.result_id) != NEW.case_id OR
+    (SELECT hospital_id FROM emergency_cases WHERE case_id = NEW.case_id) != NEW.hospital_id OR
+    (SELECT case_id FROM summary_access_grants WHERE grant_id = NEW.grant_id) != NEW.case_id OR
+    (SELECT candidate_id FROM summary_access_grants WHERE grant_id = NEW.grant_id) != NEW.candidate_id
+)
+BEGIN
+    SELECT RAISE(ABORT, 'INVALID_SUMMARY_BINDING');
 END;
 
 CREATE TRIGGER IF NOT EXISTS trg_summary_scope_insert

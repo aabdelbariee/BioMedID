@@ -199,6 +199,24 @@ class MedicalSummary:
         )))
 
 
+@dataclass(frozen=True)
+class SummaryAccessBinding:
+    """Lien serveur entre un grant E2 et un résultat E4 candidat."""
+
+    grant_id: str
+    result_id: str
+    case_id: str
+    candidate_id: str
+    hospital_id: str
+    created_at: str
+
+    @classmethod
+    def from_row(cls, row: Any) -> SummaryAccessBinding:
+        return cls(*(row[name] for name in (
+            "grant_id", "result_id", "case_id", "candidate_id", "hospital_id", "created_at",
+        )))
+
+
 def enum_value(value: Any) -> Any:
     """Expose une valeur SQL stable pour les enums de domaine."""
     return _value(value)

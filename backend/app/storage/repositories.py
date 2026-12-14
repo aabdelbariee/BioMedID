@@ -29,6 +29,7 @@ from backend.app.storage.models import (
     ReferenceStatus,
     SearchDecision,
     SearchResult,
+    SummaryAccessBinding,
     enum_value,
 )
 
@@ -448,6 +449,107 @@ class StorageRepository:
             raise ValueError("REFERENCE_STORAGE_CONSTRAINT") from exc
         return self.get_reference(reference_id, hospital_id=scope["patient_hospital_id"])
 
+    def register_references_transactional(
+        self,
+        references: list[dict[str, Any]],
+        *,
+        replace_existing: bool = False,
+        crypto: TemplateCrypto | None = None,
+        now: str | datetime | None = None,
+    ) -> list[BiometricReference]:
+        """Chiffre et écrit plusieurs modalités dans une seule transaction.
+
+        Les octets sont validés et chiffrés avant toute écriture. Si une
+        contrainte échoue, la révocation éventuelle des anciennes références
+        et toutes les nouvelles insertions sont annulées ensemble.
+        """
+        if not isinstance(references, (list, tuple)) or not references:
+            raise ValueError("REFERENCE_BUNDLE_REQUIRED")
+
+        prepared: list[dict[str, Any]] = []
+        scopes: dict[str, str] = {}
+        modalities: set[tuple[str, str]] = set()
+        reference_ids: set[str] = set()
+        old_ids: list[str] = []
+        for item in references:
+            if not isinstance(item, dict):
+                raise TypeError("INVALID_REFERENCE_BUNDLE")
+            patient_id = _id(item.get("patient_id"), "patient_id")
+            gallery_id = _id(item.get("gallery_id"), "gallery_id")
+            modality = _text(item.get("modality"), "modality")
+            if modality not in _MODALITIES:
+                raise ValueError("INVALID_MODALITY")
+            scope = self._reference_scope(patient_id, gallery_id)
+            scopes[patient_id] = scope["patient_hospital_id"]
+            key = (patient_id, modality)
+            if key in modalities:
+                raise ValueError("DUPLICATE_BUNDLE_MODALITY")
+            modalities.add(key)
+            reference_id = _id(item.get("reference_id") or _new_id("REF"), "reference_id")
+            if reference_id in reference_ids:
+                raise ValueError("DUPLICATE_BUNDLE_REFERENCE_ID")
+            reference_ids.add(reference_id)
+            template_format = _text(item.get("template_format"), "template_format")
+            engine_name = _text(item.get("engine_name"), "engine_name")
+            engine_version = _text(item.get("engine_version"), "engine_version")
+            encrypted = self._encrypted_template(
+                crypto,
+                item.get("template_bytes"),
+                patient_id=patient_id,
+                modality=modality,
+                template_format=template_format,
+                engine_version=engine_version,
+                key_version=item.get("key_version"),
+            )
+            if replace_existing:
+                old = self._conn.execute(
+                    "SELECT reference_id FROM biometric_references "
+                    "WHERE patient_id = ? AND gallery_id = ? AND modality = ? AND status = 'active'",
+                    (patient_id, gallery_id, modality),
+                ).fetchone()
+                if old is not None:
+                    old_ids.append(old["reference_id"])
+            prepared.append({
+                "reference_id": reference_id,
+                "patient_id": patient_id,
+                "gallery_id": gallery_id,
+                "modality": modality,
+                "encrypted": encrypted,
+                "template_format": template_format,
+                "engine_name": engine_name,
+                "engine_version": engine_version,
+            })
+
+        timestamp = _now_text(now)
+        try:
+            with self._conn:
+                if old_ids:
+                    for old_id in old_ids:
+                        self._conn.execute(
+                            "UPDATE biometric_references SET status = 'revoked', updated_at = ? "
+                            "WHERE reference_id = ? AND status = 'active'",
+                            (timestamp, old_id),
+                        )
+                for item in prepared:
+                    self._insert_reference(
+                        reference_id=item["reference_id"],
+                        patient_id=item["patient_id"],
+                        gallery_id=item["gallery_id"],
+                        modality=item["modality"],
+                        encrypted=item["encrypted"],
+                        template_format=item["template_format"],
+                        engine_name=item["engine_name"],
+                        engine_version=item["engine_version"],
+                        status=ReferenceStatus.ACTIVE.value,
+                        timestamp=timestamp,
+                    )
+        except sqlite3.IntegrityError as exc:
+            raise ValueError("REFERENCE_BUNDLE_STORAGE_CONSTRAINT") from exc
+        return [
+            self.get_reference(item["reference_id"], hospital_id=scopes[item["patient_id"]])
+            for item in prepared
+        ]
+
     def replace_reference(
         self,
         *,
@@ -722,6 +824,49 @@ class StorageRepository:
         if row is None:
             raise PermissionError("SUMMARY_ACCESS_DENIED")
         return MedicalSummary.from_row(row)
+
+    def bind_summary_access(
+        self,
+        *,
+        grant_id: str,
+        result_id: str,
+        hospital_id: str,
+        now: str | datetime | None = None,
+    ) -> SummaryAccessBinding:
+        """Associe durablement un grant E2 à un résultat candidat E4."""
+        grant_id = _id(grant_id, "grant_id")
+        result_id = _id(result_id, "result_id")
+        hospital_id = _id(hospital_id, "hospital_id")
+        result = self.get_search_result(result_id, hospital_id=hospital_id)
+        if result.decision != SearchDecision.CANDIDATE.value or result.candidate_id is None:
+            raise ValueError("SUMMARY_RESULT_NOT_ELIGIBLE")
+        case = self.get_case(result.case_id, hospital_id=hospital_id)
+        timestamp = _now_text(now)
+        try:
+            with self._conn:
+                self._conn.execute(
+                    "INSERT INTO summary_access_bindings"
+                    "(grant_id, result_id, case_id, candidate_id, hospital_id, created_at) "
+                    "VALUES (?, ?, ?, ?, ?, ?)",
+                    (grant_id, result_id, case.case_id, result.candidate_id, hospital_id, timestamp),
+                )
+        except sqlite3.IntegrityError as exc:
+            raise ValueError("SUMMARY_BINDING_STORAGE_CONSTRAINT") from exc
+        return self.get_summary_access_binding(grant_id, hospital_id=hospital_id)
+
+    def get_summary_access_binding(
+        self, grant_id: str, *, hospital_id: str | None = None,
+    ) -> SummaryAccessBinding:
+        grant_id = _id(grant_id, "grant_id")
+        query = "SELECT * FROM summary_access_bindings WHERE grant_id = ?"
+        params: list[Any] = [grant_id]
+        if hospital_id is not None:
+            query += " AND hospital_id = ?"
+            params.append(_id(hospital_id, "hospital_id"))
+        row = self._conn.execute(query, params).fetchone()
+        if row is None:
+            raise LookupError("SUMMARY_BINDING_NOT_FOUND")
+        return SummaryAccessBinding.from_row(row)
 
     def record_search_result(
         self,

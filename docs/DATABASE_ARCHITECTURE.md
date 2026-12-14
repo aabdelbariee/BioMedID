@@ -19,7 +19,7 @@ conn = open_database("biomedid_security.db")
 Les deux schémas utilisent la même connexion SQLite configurée par E2 : clés
 étrangères activées, `busy_timeout` à 5 secondes et WAL sur une base fichier.
 L’initialisation est idempotente et la table `schema_migrations` porte la
-version métier courante (`2`). Une version future pourra ajouter une migration
+version métier courante (`3`). Une version future pourra ajouter une migration
 sans supprimer les données existantes.
 
 ## Tables métier
@@ -33,6 +33,7 @@ sans supprimer les données existantes.
 | `emergency_cases` | Cas d’urgence, hôpital, galerie optionnelle, identité temporaire et cycle de vie |
 | `search_results` | Résultat lié à un cas, une autorisation E2 et une galerie ; candidat nullable et scores finis validés par le dépôt |
 | `medical_summaries` | Résumé minimal fictif, un par patient et hôpital |
+| `summary_access_bindings` | Lien serveur entre un grant E2 et un résultat candidat E4 |
 
 Les clés étrangères relient patients, galeries, cas, résultats et résumés. Des
 triggers vérifient en plus que références, cas et résultats restent dans le
@@ -104,8 +105,10 @@ exécuté automatiquement par les tests ou l’installation.
 ## Tests et limites
 
 Les 12 tests dédiés utilisent des bases temporaires et des octets synthétiques.
-La suite backend hors fixture de visage réelle compte 283 tests réussis et la
-suite E2 isolée 139 tests réussis. Ils couvrent l’initialisation répétée, les
+La suite backend hors fixture de visage réelle comptait 283 tests réussis avant
+la Mission 04. Les services et leurs tests sont décrits dans
+[SERVICE_INTEGRATION.md](SERVICE_INTEGRATION.md).
+La suite E2 isolée compte 139 tests réussis. Ils couvrent l’initialisation répétée, les
 clés étrangères, les doublons, la transaction de remplacement, le cycle de
 vie, la rotation de clés, le
 déchiffrement aller-retour, l’absence de clair en base, la persistance après
