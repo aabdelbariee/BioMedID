@@ -67,6 +67,12 @@ def test_justification_vide_refusee(svc):
         service.create_search_authorization(DOCTOR, "CASE_1", "   ")
 
 
+def test_duree_dautorisation_non_positive_refusee(svc):
+    service, _ = svc
+    with pytest.raises(InputValidationError):
+        service.create_search_authorization(DOCTOR, "CASE_1", "raison", ttl=0)
+
+
 # --- T26 : séparation des rôles ---
 def test_agent_ne_peut_pas_autoriser(svc):
     service, _ = svc

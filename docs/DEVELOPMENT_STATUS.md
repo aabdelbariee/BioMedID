@@ -18,7 +18,11 @@ normalisées et l'identité biométrique reste `unconfirmed`.
 Les moteurs faciaux et empreintes sont injectables et chargés à la demande,
 ce qui permet les tests synthétiques sans données personnelles. La dépendance
 `python-multipart` est utilisée pour les formulaires contrôlés et `uvicorn`
-pour le démarrage local.
+pour le démarrage local. La suite complète compte désormais 299 tests réussis
+et 2 tests faciaux réels ignorés proprement lorsque les captures autorisées ne
+sont pas disponibles. L'audit transversal a aussi renforcé la validation des
+horodatages anti-rejeu, le périmètre hospitalier des cas, la limite stderr du
+processus Java et le chargement unique du moteur facial.
 
 ## Mission 04 — orchestration sécurisée réalisée localement
 
@@ -35,7 +39,8 @@ résumé. Le rapport est dans [SERVICE_INTEGRATION.md](SERVICE_INTEGRATION.md).
 Les 9 tests de services et les 292 tests backend hors fixture de visage réelle
 passent ; aucune donnée originale de décembre n'a été utilisée.
 
-Les routes FastAPI et le frontend restent à câbler dans une mission ultérieure.
+Les routes FastAPI sont désormais câblées par la Mission 05 ; le frontend reste
+hors périmètre de cette mission.
 
 ## Mission 03 — persistance métier réalisée localement
 

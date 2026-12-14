@@ -48,11 +48,7 @@ class CaseResponse(BaseModel):
 
 
 class SummaryAccessApiRequest(BaseModel):
-    # ``result_id`` est le contrat E4 ; candidate_id/decision restent acceptés
-    # pour compatibilité avec le contrat E2 historique.
-    result_id: str | None = Field(default=None, max_length=128, pattern=_ID)
-    candidate_id: str | None = Field(default=None, max_length=128, pattern=_ID)
-    decision: str | None = Field(default=None, min_length=1, max_length=64)
+    result_id: str = Field(min_length=1, max_length=128, pattern=_ID)
     reason: str = Field(min_length=1, max_length=1000)
 
 

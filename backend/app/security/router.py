@@ -15,7 +15,7 @@ Routes :
 # NB : pas de `from __future__ import annotations` ici — FastAPI doit lire les
 # annotations `Annotated[..., Depends(...)]` comme objets réels (dépendances en
 # portée locale), pas comme chaînes.
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel, Field
@@ -27,27 +27,27 @@ from backend.app.security.rbac import Permission
 
 
 class LoginRequest(BaseModel):
-    staff_id: str = Field(min_length=1)
-    password: str = Field(min_length=1)
+    staff_id: str = Field(min_length=1, max_length=128)
+    password: str = Field(min_length=1, max_length=1024)
 
 
 class MfaVerifyRequest(BaseModel):
-    code: str = Field(min_length=6, max_length=6)
+    code: str = Field(min_length=6, max_length=6, pattern=r"^\d{6}$")
 
 
 class AuthorizationRequest(BaseModel):
-    case_id: str = Field(min_length=1)
-    medical_reason: str = Field(min_length=1)
+    case_id: str = Field(min_length=1, max_length=128)
+    medical_reason: str = Field(min_length=1, max_length=2000)
 
 
 class SummaryAccessRequest(BaseModel):
-    candidate_id: str = Field(min_length=1)
-    decision: str = Field(min_length=1)
-    reason: str = Field(min_length=1)
+    candidate_id: str = Field(min_length=1, max_length=128)
+    decision: str = Field(min_length=1, max_length=64)
+    reason: str = Field(min_length=1, max_length=2000)
 
 
 class StaffStatusRequest(BaseModel):
-    status: str = Field(min_length=1)
+    status: Literal["active", "suspended"]
 
 
 def build_security_router(

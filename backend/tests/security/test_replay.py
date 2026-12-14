@@ -50,6 +50,12 @@ def test_horodatage_futur_refuse():
         guard.check("nonce-y", time.time() + 10_000)
 
 
+def test_horodatage_non_fini_refuse():
+    guard, _ = _guard()
+    with pytest.raises(InputValidationError):
+        guard.check("nonce-nan", float("nan"))
+
+
 def test_nonce_manquant_refuse():
     guard, _ = _guard()
     with pytest.raises(InputValidationError):

@@ -96,7 +96,8 @@ def _run_java(
         outcome = subprocess.run(  # nosec B603
             command,
             input=input_bytes,
-            capture_output=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
             timeout=timeout_seconds,
             check=False,
         )

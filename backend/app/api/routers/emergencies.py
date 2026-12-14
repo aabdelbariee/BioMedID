@@ -74,18 +74,6 @@ def build_router() -> APIRouter:
         deps = SecurityDeps(context.security)
         actor = deps.require_permission(Permission.ACCESS_MEDICAL_SUMMARY)(request)
         deps.anti_replay()(request)
-        if body.result_id is None:
-            if body.candidate_id is None or body.decision is None:
-                from backend.app.security.errors import InputValidationError
-                raise InputValidationError("Résultat candidat requis")
-            grant_id = context.security.authz.request_summary_access(
-                actor,
-                case_id,
-                body.candidate_id,
-                decision=body.decision,
-                reason=body.reason,
-            )
-            return {"grant_id": grant_id, "identity_status": "unconfirmed"}
         result = context.medical_summary.request_access(actor, result_id=body.result_id, reason=body.reason)
         if result["case_id"] != case_id:
             from backend.app.security.errors import InputValidationError

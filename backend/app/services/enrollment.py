@@ -71,6 +71,7 @@ class EnrollmentService:
                 from backend.app.biometrics.face import FaceEngine
 
                 engine = FaceEngine()
+                self.face_engine = engine
             result = engine.extract_template(image_bytes, mime_type)
         return self._template_metadata(result, modality="face")
 

@@ -53,6 +53,34 @@ class AuthorizationService:
         self._settings = settings
         self._audit = audit
 
+    def _check_case_scope(self, actor: Actor, case_id: str) -> None:
+        """Vérifie le cas E4 quand le schéma métier est installé.
+
+        E2 reste utilisable seul : dans cette configuration la table E4
+        n'existe pas encore et la validation est laissée à la couche appelante.
+        Dès que les deux schémas sont combinés, une autorisation ne peut plus
+        viser un cas absent, fermé ou rattaché à un autre hôpital.
+        """
+        table = self._conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'emergency_cases'"
+        ).fetchone()
+        if table is None:
+            return
+        row = self._conn.execute(
+            "SELECT hospital_id, status FROM emergency_cases WHERE case_id = ?",
+            (case_id,),
+        ).fetchone()
+        if row is None or row["hospital_id"] != actor.hospital_id or row["status"] != "open":
+            raise SearchNotAuthorizedError("Aucune autorisation valide pour ce cas")
+
+    @staticmethod
+    def _resolve_ttl(ttl: int | None, default: int) -> int:
+        if ttl is None:
+            return default
+        if isinstance(ttl, bool) or not isinstance(ttl, int) or ttl <= 0:
+            raise InputValidationError("Durée d'autorisation invalide")
+        return ttl
+
     # ------------------------------------------------------------------
     # Décision 1 : autorisation de recherche (médecin)
     # ------------------------------------------------------------------
@@ -66,8 +94,20 @@ class AuthorizationService:
             raise InputValidationError("case_id obligatoire")
         if not isinstance(medical_reason, str) or not medical_reason.strip():
             raise InputValidationError("Justification médicale obligatoire")
+        try:
+            self._check_case_scope(doctor, case_id)
+        except AuthorizationError as exc:
+            self._audit.record(
+                AuditAction.AUTHORIZATION_REFUSED,
+                actor=doctor.staff_id,
+                role=doctor.role,
+                outcome="refused",
+                reason_code=exc.code,
+                case_id=case_id,
+            )
+            raise
         now = time.time() if now is None else now
-        ttl = self._settings.authorization_ttl_seconds if ttl is None else ttl
+        ttl = self._resolve_ttl(ttl, self._settings.authorization_ttl_seconds)
         authorization_id = "AUTH_" + uuid.uuid4().hex
         self._conn.execute(
             "INSERT INTO search_authorizations "
@@ -104,6 +144,11 @@ class AuthorizationService:
                 authorization_id=authorization_id,
             )
             raise exc
+
+        try:
+            self._check_case_scope(agent, case_id)
+        except AuthorizationError as exc:
+            _refuse(exc)
 
         # Le médecin émetteur doit être encore actif.
         row = self._conn.execute(
@@ -158,6 +203,18 @@ class AuthorizationService:
         require_permission(doctor.role, Permission.ACCESS_MEDICAL_SUMMARY)
         _require_mfa(doctor)
         now = time.time() if now is None else now
+        try:
+            self._check_case_scope(doctor, case_id)
+        except AuthorizationError as exc:
+            self._audit.record(
+                AuditAction.SUMMARY_ACCESS_REFUSED,
+                actor=doctor.staff_id,
+                role=doctor.role,
+                outcome="refused",
+                reason_code=exc.code,
+                case_id=case_id,
+            )
+            raise
         if decision != "candidate" or not candidate_id or not candidate_id.strip():
             self._audit.record(
                 AuditAction.SUMMARY_ACCESS_REFUSED, actor=doctor.staff_id, role=doctor.role,
@@ -166,7 +223,7 @@ class AuthorizationService:
             raise SummaryAccessError("Accès résumé impossible : aucun candidat non ambigu")
         if not isinstance(reason, str) or not reason.strip():
             raise InputValidationError("Justification obligatoire")
-        ttl = self._settings.summary_grant_ttl_seconds if ttl is None else ttl
+        ttl = self._resolve_ttl(ttl, self._settings.summary_grant_ttl_seconds)
         grant_id = "GRANT_" + uuid.uuid4().hex
         self._conn.execute(
             "INSERT INTO summary_access_grants "

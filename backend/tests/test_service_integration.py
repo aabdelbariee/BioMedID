@@ -12,7 +12,11 @@ from backend.app.fusion.calibration import CalibrationProfile
 from backend.app.fusion.service import ValidatedDecisionSettings
 from backend.app.security.access import SecurityServices
 from backend.app.security.authorizations import SummaryAccessError
-from backend.app.security.errors import SecurityError
+from backend.app.security.errors import (
+    InputValidationError,
+    SearchNotAuthorizedError,
+    SecurityError,
+)
 from backend.app.security.models import Actor
 from backend.app.security.rbac import Role
 from backend.app.services.emergencies import EmergencyCaseService
@@ -108,6 +112,37 @@ def _authorization(repository, security, actors, case_id="CASE_001"):
         actors["doctor"], case_id, "urgence fictive", now=time.time()
     )
     return authorization_id
+
+
+def test_authorization_rejects_case_outside_actor_hospital(context):
+    _conn, security, repository, actors = context
+    repository.create_hospital("HOP_B", "Hôpital fictif B")
+    repository.create_gallery("GAL_B", "HOP_B", "Galerie fictive B")
+    repository.create_emergency_case("CASE_B", "HOP_B", gallery_id="GAL_B")
+    with pytest.raises(SearchNotAuthorizedError):
+        security.authz.create_search_authorization(
+            actors["doctor"], "CASE_B", "raison fictive"
+        )
+
+
+def test_search_requires_a_modality_before_consuming_authorization(context):
+    conn, security, repository, actors = context
+    authorization_id = _authorization(repository, security, actors)
+    service = IdentificationService(repository, security)
+    with pytest.raises(InputValidationError):
+        service.search(
+            actors["agent"],
+            case_id="CASE_001",
+            gallery_id="GAL_A",
+            authorization_id=authorization_id,
+            nonce="nonce-empty-modality",
+            timestamp=time.time(),
+        )
+    status = conn.execute(
+        "SELECT status FROM search_authorizations WHERE authorization_id = ?",
+        (authorization_id,),
+    ).fetchone()["status"]
+    assert status == "active"
 
 
 def _candidate_runner(**kwargs):

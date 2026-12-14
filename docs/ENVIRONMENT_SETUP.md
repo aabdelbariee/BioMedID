@@ -127,7 +127,12 @@ Les essais E2 utilisent des configurations éphémères dans leurs fixtures. Auc
   -k 'not (test_real_report_consistency or test_real_report_counts or test_report_distinguishes_metrics or test_report_markdown_has_clear_warning)')
 ```
 
-Les deux commandes Pytest complètes conservent les échecs de préparation et de rapport décrits dans l’audit. La dernière commande sélectionne le sous-ensemble reproductible de décembre. Les commandes suivantes reproduisent l’essai du script d’évaluation sur des images générées. Le dossier temporaire contient les entrées et les exports pendant l’essai.
+La configuration `pytest.ini` limite la collecte aux suites `backend/tests` et
+`tests` ; les tests faciaux réels sont automatiquement marqués *skipped* si le
+jeu de données local n'est pas présent. La dernière commande sélectionne le
+sous-ensemble reproductible de décembre. Les commandes suivantes reproduisent
+l'essai du script d'évaluation sur des images générées. Le dossier temporaire
+contient les entrées et les exports pendant l'essai.
 
 ```sh
 (

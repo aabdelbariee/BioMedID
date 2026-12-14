@@ -4,10 +4,10 @@ from pathlib import Path
 import pytest
 
 from backend.app.biometrics.face import (
+    ENGINE_VERSION,
+    TEMPLATE_FORMAT,
     FaceEngine,
     search_gallery,
-    TEMPLATE_FORMAT,
-    ENGINE_VERSION,
 )
 from backend.app.biometrics.face_adapter import (
     build_face_scores_contract,
@@ -16,29 +16,25 @@ from backend.app.fusion.service import (
     run_biometric_service,
 )
 
-
 DATA_DIR = Path("data_local")
 
 
 @pytest.fixture(scope="module")
 def face_setup():
-    # Charger FaceNet une seule fois pour les tests
+    subject_dirs = sorted(DATA_DIR.glob("subject_*"))
+    if len(subject_dirs) != 5:
+        pytest.skip("Jeu de visages réel absent : évaluation locale non autorisée ou non préparée")
+
+    # Charger FaceNet uniquement lorsque le jeu de données est effectivement disponible.
     engine = FaceEngine(device="cpu")
     gallery = []
-
-    subject_dirs = sorted(DATA_DIR.glob("subject_*"))
-
-    assert len(subject_dirs) == 5, (
-        "Les cinq dossiers de sujets sont nécessaires"
-    )
 
     # Enrôler les cinq personnes
     for subject_dir in subject_dirs:
         reference_path = subject_dir / "InNormal.png"
 
-        assert reference_path.is_file(), (
-            f"Image absente : {reference_path}"
-        )
+        if not reference_path.is_file():
+            pytest.skip(f"Image de référence absente : {reference_path}")
 
         template = engine.extract_template(
             reference_path.read_bytes(),
@@ -111,9 +107,8 @@ def test_real_unknown_patient(face_setup):
     unknown_dir = DATA_DIR / "yale_unknown" / "test"
     unknown_images = sorted(unknown_dir.rglob("*.png"))
 
-    assert unknown_images, (
-        "Aucune image inconnue trouvée"
-    )
+    if not unknown_images:
+        pytest.skip("Jeu d'images inconnues absent")
 
     # Une image réelle, jamais enrôlée
     image_path = unknown_images[0]

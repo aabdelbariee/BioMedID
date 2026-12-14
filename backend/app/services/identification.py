@@ -98,6 +98,7 @@ class IdentificationService:
                 from backend.app.biometrics.face import FaceEngine
 
                 engine = FaceEngine()
+                self.face_engine = engine
             result = engine.extract_template(image_bytes, mime_type)
         template = result.get("template_bytes") if isinstance(result, dict) else getattr(result, "template_bytes", None)
         if not isinstance(template, (bytes, bytearray)) or not template:
@@ -340,6 +341,8 @@ class IdentificationService:
     ) -> dict[str, Any]:
         """Exécute une recherche autorisée et persiste son résultat serveur."""
         require_actor(actor, self.security, Permission.SEARCH_1N, hospital_id=actor.hospital_id)
+        if face_image is None and fingerprint_image is None and engine_runner is None:
+            raise InputValidationError("Au moins une modalité est requise")
         case = self.repository.get_case(case_id, hospital_id=actor.hospital_id)
         if case.status != "open":
             raise ValueError("CASE_NOT_OPEN")
