@@ -1,5 +1,38 @@
 # État du développement au 14 décembre 2026
 
+## Mission 06 — frontend professionnel et expérience intégrée
+
+Le frontend est maintenant une interface statique HTML5/CSS3/JavaScript ES
+modules servie par la même application FastAPI. Il ne dépend d’aucun framework
+lourd et utilise exclusivement les endpoints réels documentés dans
+`docs/API_REFERENCE.md`. La langue d’interface est le français et un bandeau
+visible rappelle le caractère académique, fictif et non clinique du prototype.
+
+Les cinq rôles disposent d’un espace séparé : création et enrôlement de patients
+fictifs, création de cas et recherche autorisée, décisions médicales distinctes
+avec accès conditionnel au résumé, gouvernance des comptes/références et journal
+d’audit filtrable. La navigation par rôle n’est qu’une aide visuelle : MFA,
+RBAC, périmètre hospitalier et anti-rejeu restent vérifiés côté serveur.
+
+Le client API natif gère JSON, multipart, Bearer en mémoire après MFA,
+`X-Request-Id`/`X-Timestamp`, timeout/annulation et les erreurs normalisées. Les
+jetons ne sont jamais placés dans une URL ou un stockage persistant. Les
+fichiers biométriques restent dans la requête en mémoire et aucun gabarit,
+ciphertext, secret ou donnée confidentielle n’est rendu au navigateur. Les
+résultats affichent systématiquement `Identité candidate non confirmée`, le type
+réel de score et les motifs inconclusifs sans convertir un score en probabilité.
+
+FastAPI sert `frontend/` à la racine et applique des en-têtes CSP, anti-frame,
+anti-MIME, referrer et permissions. Le design fournit les thèmes clair/sombre,
+la navigation responsive, les états de chargement/vide/erreur, les labels,
+focus visibles et tableaux adaptés aux petits écrans. Le guide complet et les
+limites de l’API sont décrits dans [FRONTEND_GUIDE.md](FRONTEND_GUIDE.md).
+
+Les tests frontend statiques se lancent avec `node --test
+frontend/tests/frontend.test.mjs`, puis la suite backend doit être rejouée. Les
+captures éventuelles de démonstration doivent utiliser uniquement des données
+synthétiques. Les jeux originaux de décembre n’ont pas été ouverts.
+
 ## Mission 05 — Backend FastAPI et API REST complète
 
 La cinquième mission est intégrée dans `backend.app.main` avec une factory

@@ -10,11 +10,13 @@ from __future__ import annotations
 import os
 import threading
 from contextlib import asynccontextmanager
+from pathlib import Path
 from typing import Any
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from fastapi.staticfiles import StaticFiles
 
 from backend.app.api.dependencies import AppContext
 from backend.app.api.routers import auth, emergencies, patients, references
@@ -135,6 +137,27 @@ def create_app(
     application.state.context = context
     install_exception_handlers(application)
 
+    @application.middleware("http")
+    async def security_headers(request: Request, call_next):
+        """Ajoute les en-têtes de défense au frontend et aux réponses API."""
+        response = await call_next(request)
+        response.headers.setdefault("X-Content-Type-Options", "nosniff")
+        response.headers.setdefault("X-Frame-Options", "DENY")
+        response.headers.setdefault("Referrer-Policy", "no-referrer")
+        response.headers.setdefault(
+            "Permissions-Policy", "camera=(), microphone=(), geolocation=()"
+        )
+        if not request.url.path.startswith(("/docs", "/redoc")):
+            response.headers.setdefault(
+                "Content-Security-Policy",
+                "default-src 'self'; script-src 'self'; style-src 'self'; "
+                "img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; "
+                "object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'",
+            )
+        if request.url.path == "/" or request.url.path.endswith(".html"):
+            response.headers.setdefault("Cache-Control", "no-store")
+        return response
+
     async def validation_handler(request: Request, exc: RequestValidationError) -> JSONResponse:
         return _safe_http_error("INVALID_INPUT", "Requête invalide", 422)
 
@@ -161,6 +184,11 @@ def create_app(
     application.include_router(patients.build_router())
     application.include_router(emergencies.build_router())
     application.include_router(references.build_router())
+    frontend_dir = Path(__file__).resolve().parents[2] / "frontend"
+    if frontend_dir.is_dir():
+        # Le montage est placé après les routes API : les endpoints restent
+        # prioritaires et la racine sert uniquement l'interface statique.
+        application.mount("/", StaticFiles(directory=str(frontend_dir), html=True), name="frontend")
     return application
 
 
