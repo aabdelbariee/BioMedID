@@ -69,3 +69,9 @@ Thumbs.db
 backend/tests/test_api_response_c.py
 evaluation/results/
 fingerprint-engine/target/
+
+# Archives de livraison générées localement
+release/
+projet_final_*.zip
+ARTIFACT_MANIFEST.txt
+SHA256SUMS

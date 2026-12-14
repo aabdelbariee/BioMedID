@@ -1,5 +1,21 @@
 # État du développement au 14 décembre 2026
 
+## Mission 08 — documentation finale, packaging et préparation de release
+
+La documentation de remise est maintenant complète : README professionnel,
+rapport technique final avec diagrammes Mermaid, guide de démonstration, plan
+de présentation et questions de soutenance, scripts d'installation macOS/Linux
+et PowerShell, manifesteur et rapport final de release. Le packaging exclut
+explicitement secrets, bases locales, caches, poids de modèles, résultats
+d'évaluation et datasets non autorisés.
+
+La plateforme effectivement vérifiée reste macOS Intel x86_64 avec Python 3.12,
+Java 17 et Maven 3.9. Linux et Windows disposent d'un parcours documenté mais
+n'ont pas été exécutés dans cette release. Les métriques biométriques réelles ne
+sont pas déclarées : l'autorisation des deux jeux originaux reste à vérifier.
+La décision est conditionnellement prête pour une remise et une démonstration
+universitaire synthétique. Le détail est dans [FINAL_RELEASE_REPORT.md](FINAL_RELEASE_REPORT.md).
+
 ## Mission 07 — tests complets, validation et durcissement
 
 La validation de l'application a été exécutée après analyse de l'architecture,
