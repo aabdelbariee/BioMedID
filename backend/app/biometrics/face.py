@@ -128,10 +128,16 @@ def search_gallery(
             )
 
         status = reference.get("status")
-        if status not in {"active", "suspended", "revoked"}:
+        if status not in {"active", "suspended", "revoked", "deleted"}:
             raise FaceError(
                 "INVALID_GALLERY",
                 "Statut de référence invalide"
+            )
+
+        if status == "deleted" and reference.get("template_bytes") is not None:
+            raise FaceError(
+                "INVALID_GALLERY",
+                "Une référence supprimée conserve un gabarit"
             )
 
         # Les versions inactives ne sont pas comparées.

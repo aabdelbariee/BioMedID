@@ -47,6 +47,8 @@ class ValidatedDecisionSettings:
     fusion_threshold: Optional[float] = None
     fusion_margin: Optional[float] = None
     face_weight: Optional[float] = None
+    face_minimum: Optional[float] = None
+    fingerprint_minimum: Optional[float] = None
 
     def validate(self, *, multimodal: bool) -> None:
         if not isinstance(self.validation_reference, str) or not self.validation_reference.strip():
@@ -63,6 +65,15 @@ class ValidatedDecisionSettings:
             for field_name in ("fusion_threshold", "fusion_margin", "face_weight"):
                 value = getattr(self, field_name)
                 if isinstance(value, bool) or not isinstance(value, (int, float)) or not isfinite(value) or not 0 <= value <= 1:
+                    raise ValueError(f"INVALID_VALIDATED_PARAMETER: {field_name}")
+            for field_name in ("face_minimum", "fingerprint_minimum"):
+                value = getattr(self, field_name)
+                if value is not None and (
+                    isinstance(value, bool)
+                    or not isinstance(value, (int, float))
+                    or not isfinite(value)
+                    or not 0 <= value <= 1
+                ):
                     raise ValueError(f"INVALID_VALIDATED_PARAMETER: {field_name}")
 
 
@@ -81,6 +92,8 @@ def run_biometric_service(
     fingerprint_margin: float = 0.05,
     fusion_margin: float = 0.05,
     face_weight: float = 0.5,
+    face_minimum: Optional[float] = None,
+    fingerprint_minimum: Optional[float] = None,
     validated_settings: Optional[ValidatedDecisionSettings] = None,
     allow_experimental_parameters: bool = False,
 ) -> ServiceResult:
@@ -147,6 +160,8 @@ def run_biometric_service(
                 fusion_threshold = validated_settings.fusion_threshold
                 fusion_margin = validated_settings.fusion_margin
                 face_weight = validated_settings.face_weight
+                face_minimum = validated_settings.face_minimum
+                fingerprint_minimum = validated_settings.fingerprint_minimum
 
     # 2. Préparation des scores faciaux bruts
     face_ranking = None
@@ -205,6 +220,8 @@ def run_biometric_service(
         fusion_threshold=fusion_threshold,
         fusion_margin=fusion_margin,
         face_weight=face_weight,
+        face_minimum=face_minimum,
+        fingerprint_minimum=fingerprint_minimum,
     )
 
     # 5. Préserver les scores BRUTS du candidat réellement proposé.

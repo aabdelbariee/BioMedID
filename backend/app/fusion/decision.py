@@ -21,6 +21,8 @@ def fuse_scores(
     face_weight: float = 0.5,
     similarity_threshold: float = 0.70,
     ambiguity_margin: float = 0.05,
+    face_minimum: Optional[float] = None,
+    fingerprint_minimum: Optional[float] = None,
 ) -> FusionDecision:
     """
     Fusion expérimentale de scores biométriques calibrés.
@@ -52,6 +54,18 @@ def fuse_scores(
         or not 0 <= ambiguity_margin <= 1
     ):
         raise ValueError("Marge d'ambiguïté invalide")
+
+    for field_name, minimum in (
+        ("face_minimum", face_minimum),
+        ("fingerprint_minimum", fingerprint_minimum),
+    ):
+        if minimum is not None and (
+            isinstance(minimum, bool)
+            or not isinstance(minimum, (int, float))
+            or not isfinite(minimum)
+            or not 0 <= minimum <= 1
+        ):
+            raise ValueError(f"INVALID_MODALITY_MINIMUM: {field_name}")
 
     def inconclusive(reason_code, score=None, second=None, margin=None):
         return FusionDecision(
@@ -95,7 +109,15 @@ def fuse_scores(
     if face_best != fingerprint_best:
         return inconclusive("MODALITY_DISAGREEMENT")
 
-    # 5. Fusion pondérée.
+    if face_minimum is not None and face_scores[face_best] < face_minimum:
+        return inconclusive("WEAK_FACE")
+    if (
+        fingerprint_minimum is not None
+        and fingerprint_scores[fingerprint_best] < fingerprint_minimum
+    ):
+        return inconclusive("WEAK_FINGERPRINT")
+
+    # 6. Fusion pondérée.
     fingerprint_weight = 1.0 - face_weight
 
     fused_scores = {}

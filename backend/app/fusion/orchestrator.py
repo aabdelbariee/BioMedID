@@ -35,6 +35,8 @@ def orchestrate(
     fusion_threshold: float = 0.70,
     fusion_margin: float = 0.05,
     face_weight: float = 0.5,
+    face_minimum: Optional[float] = None,
+    fingerprint_minimum: Optional[float] = None,
 ) -> BiometricResult:
     """
     Choisit le mode biométrique selon les modalités disponibles.
@@ -184,6 +186,8 @@ def orchestrate(
         face_weight=face_weight,
         similarity_threshold=fusion_threshold,
         ambiguity_margin=fusion_margin,
+        face_minimum=face_minimum,
+        fingerprint_minimum=fingerprint_minimum,
     )
 
     return convert_result("multimodal", result)

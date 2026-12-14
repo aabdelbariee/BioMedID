@@ -20,14 +20,18 @@ htmlcov/
 
 # Datasets biométriques locaux
 data_local/
+data_fingerprint/
 datasets/
 data_private/
+gallery_fingerprint*/
 
 # Données biométriques générées
 *.npy
 *.npz
 *.pkl
 *.pickle
+*.cbor
+*.pt
 
 # Secrets et configurations locales
 .env
@@ -64,3 +68,4 @@ Thumbs.db
 .idea/
 backend/tests/test_api_response_c.py
 evaluation/results/
+fingerprint-engine/target/
