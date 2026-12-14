@@ -1,6 +1,16 @@
 # BioMedID
 BioMed-ID : prototype académique (ENSET Mohammedia) d'identification biométrique multimodale (visage + empreinte) pour les urgences médicales. Fusion de scores, MFA/TOTP, RBAC, chiffrement AES-GCM, anti-rejeu et audit. FastAPI + SQLite. Données fictives, projet de simulation.
 
+## Tableau de bord
+
+Après la connexion et le TOTP, chaque rôle accède à ses indicateurs et aux
+opérations autorisées. Le [guide de démarrage](docs/FRONTEND_GUIDE.md)
+explique comment lancer le site avec FastAPI. Le [rapport de la Mission 06](docs/FRONTEND_REPORT.md)
+présente les écrans et les références de conception. L’[audit du tableau de bord](docs/DASHBOARD_AUDIT.md)
+détaille les corrections et les essais sur Chromium, Firefox et WebKit.
+
+[Vue claire](docs/screenshots/dashboard.png) · [Vue sombre](docs/screenshots/dashboard-sombre.png) · [Vue mobile](docs/screenshots/dashboard-mobile.png)
+
 ## Sécurité : installation et tests (partie E2)
 
 La couche sécurité (cryptographie, contrôle d'accès, audit) vit dans

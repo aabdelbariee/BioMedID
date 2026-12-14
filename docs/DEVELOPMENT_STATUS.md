@@ -28,10 +28,19 @@ la navigation responsive, les états de chargement/vide/erreur, les labels,
 focus visibles et tableaux adaptés aux petits écrans. Le guide complet et les
 limites de l’API sont décrits dans [FRONTEND_GUIDE.md](FRONTEND_GUIDE.md).
 
-Les tests frontend statiques se lancent avec `node --test
-frontend/tests/frontend.test.mjs`, puis la suite backend doit être rejouée. Les
-captures éventuelles de démonstration doivent utiliser uniquement des données
-synthétiques. Les jeux originaux de décembre n’ont pas été ouverts.
+Le [tableau de bord](screenshots/dashboard.png) propose quatre indicateurs par
+rôle, deux séries sur 7 ou 30 jours UTC, une vue tabulaire, un accès rapide
+aux objets autorisés et un état des services. Les données proviennent de
+`GET /dashboard/overview` et `GET /health`. La consultation médicale passe
+par `GET /emergencies/{case_id}/review`. Le serveur vérifie l’intégrité du
+journal consulté par l’auditeur.
+
+Le [rapport de validation](FRONTEND_REPORT.md) regroupe neuf captures sur
+données synthétiques, les vérifications Node, les parcours Playwright sous
+Chromium, Firefox et WebKit et la suite de régression Python. Le
+[nouvel audit du dashboard](DASHBOARD_AUDIT.md) détaille les anomalies
+reproduites, leurs corrections et les tests associés. Les jeux biométriques originaux
+restent exclus tant que les autorisations sont à vérifier.
 
 ## Mission 05 — Backend FastAPI et API REST complète
 
