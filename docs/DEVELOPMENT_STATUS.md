@@ -1,5 +1,25 @@
 # État du développement au 14 décembre 2026
 
+## Mission 05 — Backend FastAPI et API REST complète
+
+La cinquième mission est intégrée dans `backend.app.main` avec une factory
+`create_app` testable et la commande de production
+`python -m uvicorn backend.app.main:app`. Le cycle de vie ouvre et ferme une
+base SQLite combinant E2/E4, réutilise les services d'enrôlement, de cas,
+d'identification, de résumé et de cycle de vie des références, et conserve les
+routes de sécurité E2.
+
+Les routes patients, urgences, recherche autorisée, résumé médical, références,
+session et santé sont documentées dans `docs/API_REFERENCE.md`. Les uploads
+sont limités en taille et en MIME ; aucune réponse HTTP ne contient de gabarit,
+de ciphertext, de secret ou de donnée biométrique brute. Les erreurs sont
+normalisées et l'identité biométrique reste `unconfirmed`.
+
+Les moteurs faciaux et empreintes sont injectables et chargés à la demande,
+ce qui permet les tests synthétiques sans données personnelles. La dépendance
+`python-multipart` est utilisée pour les formulaires contrôlés et `uvicorn`
+pour le démarrage local.
+
 ## Mission 04 — orchestration sécurisée réalisée localement
 
 Les services `EnrollmentService`, `ReferenceManagementService`,
@@ -78,4 +98,4 @@ une demande explicite de publication.
 - **Données**. Le mapping attendu est présent pour cinq identités fictives. L’autorisation d’utiliser les captures de visages et d’empreintes reste à vérifier. Les résultats historiques sur doigts connus/inconnus et les trois scénarios de la démo n’ont pas été reproduits sur ces captures.
 - **Décision pour la Mission 02**. L’intégration du code et la vérification de non-régression sur entrées synthétiques sont réalisées. L’évaluation réelle demeure en attente de droits d’usage établis. La mise en service d’un parcours applicatif intégré dépend encore d’E4.
 
-Le [journal d’audit](BASELINE_AUDIT.md) donne les preuves et les limites. Le [guide de reproduction](ENVIRONMENT_SETUP.md) fournit les commandes. Le [plan d’intégration](INTEGRATION_PLAN.md) décrit les dépendances et les critères de sortie proposés.
+Le [journal d'audit](BASELINE_AUDIT.md) donne les preuves et les limites. Le [guide de reproduction](ENVIRONMENT_SETUP.md) fournit les commandes. Le [plan d'intégration](INTEGRATION_PLAN.md) décrit les dépendances et les critères de sortie proposés.

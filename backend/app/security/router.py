@@ -50,7 +50,11 @@ class StaffStatusRequest(BaseModel):
     status: str = Field(min_length=1)
 
 
-def build_security_router(services: SecurityServices) -> APIRouter:
+def build_security_router(
+    services: SecurityServices,
+    *,
+    include_summary_access: bool = True,
+) -> APIRouter:
     deps = SecurityDeps(services)
     router = APIRouter()
 
@@ -75,12 +79,13 @@ def build_security_router(services: SecurityServices) -> APIRouter:
         authorization_id = services.authz.create_search_authorization(actor, body.case_id, body.medical_reason)
         return {"authorization_id": authorization_id}
 
-    @router.post("/emergencies/{case_id}/summary-access")
-    def summary_access(case_id: str, body: SummaryAccessRequest, actor: DoctorSummary, _nonce: AntiReplay) -> dict:
-        grant_id = services.authz.request_summary_access(
-            actor, case_id, body.candidate_id, decision=body.decision, reason=body.reason
-        )
-        return {"grant_id": grant_id, "identity_status": "unconfirmed"}
+    if include_summary_access:
+        @router.post("/emergencies/{case_id}/summary-access")
+        def summary_access(case_id: str, body: SummaryAccessRequest, actor: DoctorSummary, _nonce: AntiReplay) -> dict:
+            grant_id = services.authz.request_summary_access(
+                actor, case_id, body.candidate_id, decision=body.decision, reason=body.reason
+            )
+            return {"grant_id": grant_id, "identity_status": "unconfirmed"}
 
     @router.get("/audit/events")
     def audit_events(actor: Auditor) -> dict:

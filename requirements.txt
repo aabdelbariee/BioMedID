@@ -1,2 +1,4 @@
 -r requirements-e2.txt
 -r requirements-e3.txt
+python-multipart==0.0.20
+uvicorn==0.34.0
