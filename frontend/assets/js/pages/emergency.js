@@ -6,12 +6,17 @@ const FINGER_TYPES = ['image/tiff', 'image/png', 'image/jpeg'];
 
 const reasonLabels = {
   NO_MODALITY: 'Aucune modalité exploitable n’a été fournie.',
+  NO_MODALITY_AVAILABLE: 'Aucune modalité exploitable n’a été fournie.',
   FACE_LOW_QUALITY: 'La qualité faciale est insuffisante : capture à refaire.',
   FINGERPRINT_LOW_QUALITY: 'La qualité de l’empreinte est insuffisante : capture à refaire.',
+  WEAK_FACE: 'La qualité faciale est insuffisante : capture à refaire.',
+  WEAK_FINGERPRINT: 'La qualité de l’empreinte est insuffisante : capture à refaire.',
   MODALITY_DISAGREEMENT: 'Les modalités disponibles ne concordent pas.',
   AMBIGUOUS: 'Plusieurs candidats sont trop proches pour proposer une décision.',
   NO_CANDIDATE: 'Aucun candidat exploitable dans la galerie autorisée.',
+  NO_MATCH: 'Aucun candidat exploitable dans la galerie autorisée.',
   MISSING_MODALITY: 'Une modalité attendue est absente.',
+  GALLERY_MISMATCH: 'La galerie ne correspond pas au périmètre du cas.',
 };
 
 function validateFile(file, types, label) {
@@ -124,7 +129,7 @@ export function renderEmergency() {
   const resultRegion = el('div', { className: 'stack', attrs: { 'aria-live': 'polite' } }, [resultView(null)]);
   root.append(feedback, el('div', { className: 'grid grid-2 section-gap' }, [
     card('1 · Ouvrir ou sélectionner un cas', 'Périmètre hospitalier fictif', el('div', { className: 'stack' }, [caseForm, lookupCaseForm, lookupCaseResult]), { icon: '＋' }),
-    card('2 · Rechercher', 'Anti-rejeu et autorisation vérifiés côté serveur', searchForm, { icon: '⌁' }),
+    card('2 · Rechercher', 'Anti-rejeu et autorisation vérifiés côté serveur', el('div', { className: 'stack' }, [notice('Statut local : autorisation médicale requise. Seul le serveur peut la délivrer, la consommer et la refuser.', 'info', 'Autorisation à fournir'), searchForm, notice('Aucun mode chimérique expérimental n’est activé par cette interface.', 'warning', 'Démonstration contrôlée')]), { icon: '⌁' }),
   ]), el('div', { className: 'section-gap' }, [card('Décision biométrique', 'Aucun score n’est affiché comme probabilité', resultRegion, { icon: '◈' })]));
   return root;
 }
