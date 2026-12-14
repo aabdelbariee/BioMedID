@@ -107,15 +107,19 @@ def dashboard_rows(
     }
     # Les fragments SQL sont constants, tous les paramètres sont liés.
     source = "WITH activity(ts, kind, ref, state) AS (" + _ACTIVITY[actor.role] + ") "
-    counts = conn.execute(source + """
+    # B608: the SQL fragment is selected from an immutable Role allow-list.
+    # User-controlled values are passed only through named SQLite parameters.
+    counts_query = source + ("""
         SELECT substr(ts, 1, 10) AS day, kind, state, COUNT(*) AS total
         FROM activity WHERE ts BETWEEN :previous AND :through
         GROUP BY day, kind, state
-    """, params).fetchall()
-    recent = conn.execute(source + """
+    """)  # nosec B608
+    counts = conn.execute(counts_query, params).fetchall()
+    recent_query = source + ("""
         SELECT ts, kind, ref, state FROM activity WHERE ts BETWEEN :start AND :through
         ORDER BY ts DESC, kind DESC, ref DESC LIMIT 8
-    """, params).fetchall()
+    """)  # nosec B608
+    recent = conn.execute(recent_query, params).fetchall()
     stock_query = _STOCKS.get(actor.role)
     stocks = dict(conn.execute(stock_query, params).fetchone()) if stock_query else {}
     return counts, recent, stocks
