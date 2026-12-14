@@ -63,6 +63,7 @@ else
 fi
 
 if [[ "$SKIP_JAVA" != "1" && "$PROFILE" != "e2" ]]; then
+  JAVA_BIN="${JAVA_BIN:-${JAVA_HOME:+$JAVA_HOME/bin/java}}"
   JAVA_BIN="${JAVA_BIN:-java}"
   MAVEN_BIN="${MAVEN_BIN:-mvn}"
   command -v "$JAVA_BIN" >/dev/null || {

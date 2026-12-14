@@ -99,7 +99,6 @@ Depuis la racine du clone :
 chmod +x scripts/setup_local.sh
 PROFILE=combined \
 JAVA_HOME=/usr/local/opt/openjdk@17/libexec/openjdk.jdk/Contents/Home \
-MAVEN_BIN=/chemin/vers/mvn \
 scripts/setup_local.sh
 ~~~
 
