@@ -1,5 +1,32 @@
 # État du développement au 14 décembre 2026
 
+## Mission 07 — tests complets, validation et durcissement
+
+La validation de l'application a été exécutée après analyse de l'architecture,
+des contrats API, des tests existants et des parcours frontend. La suite
+backend complète termine avec **311 tests réussis et 2 tests ignorés** lorsque
+les captures faciales réelles non autorisées sont absentes. Les tests de
+sécurité comptent 141 réussites avec une couverture ciblée de 94 %, les tests
+JavaScript 8 réussites et les scénarios navigateur Chromium 4 réussites. La
+matrice Chromium/Firefox/WebKit documentée lors de la Mission 06 reste à 12/12.
+
+Un nouveau test vérifie la création, le chiffrement et la relecture d'une
+référence après redémarrage complet de l'application. Les contrôles Argon2id,
+TOTP anti-rejeu, sessions, RBAC, périmètres d'hôpital, autorisations médicales,
+AES-GCM/HKDF, journal d'audit, limites d'upload et en-têtes de sécurité ont été
+revus. Bandit ne signale plus d'alerte après revue du faux positif B608 sur la
+projection SQL constante du dashboard ; `pip check` est propre.
+
+Les rapports détaillés sont [TEST_REPORT.md](TEST_REPORT.md),
+[SECURITY_VALIDATION.md](SECURITY_VALIDATION.md),
+[BIOMETRIC_EVALUATION.md](BIOMETRIC_EVALUATION.md),
+[KNOWN_LIMITATIONS.md](KNOWN_LIMITATIONS.md) et
+[BUGFIX_CHANGELOG.md](BUGFIX_CHANGELOG.md). Les données biométriques originales
+restent exclues tant que l'autorisation d'évaluation locale des deux jeux n'est
+pas établie. Les métriques Rank-1, FPIR, FNIR, FAR, FRR et EER ne sont donc pas
+déclarées. La décision de sortie est **conditionnellement prête pour une
+démonstration universitaire synthétique**, sans aptitude clinique ou production.
+
 ## Mission 06 — frontend professionnel et expérience intégrée
 
 Le frontend est maintenant une interface statique HTML5/CSS3/JavaScript ES
