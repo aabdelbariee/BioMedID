@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
-import { access } from 'node:fs/promises';
+import { access, readFile } from 'node:fs/promises';
 import test from 'node:test';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { curve, scaleFor } from '../assets/js/chart.js';
+import { profileFor } from '../assets/js/router.js';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const read = (relative) => readFile(join(root, relative), 'utf8');
@@ -13,6 +14,14 @@ test('les modules et pages de la Mission 06 sont présents', async () => {
     'index.html',
     'assets/css/styles.css',
     'assets/css/themes.css',
+    'assets/css/dashboard.css',
+    'assets/fonts/inter.woff2',
+    'assets/icons/sprite.svg',
+    'assets/icons/signal.svg',
+    'assets/js/chart.js',
+    'assets/js/commands.js',
+    'assets/js/pages/home.js',
+    'assets/js/pages/workflow.js',
     'assets/js/api.js',
     'assets/js/auth.js',
     'assets/js/router.js',
@@ -59,4 +68,33 @@ test('l’entrée HTML charge uniquement des ressources locales', async () => {
   assert.match(html, /type="module" src="\/assets\/js\/main\.js"/);
   assert.match(html, /lang="fr"/);
   assert.doesNotMatch(html, /http:\/\/|https:\/\//);
+});
+
+test('les quatre intervalles de graduation couvrent toute la série en nombres entiers', () => {
+  for (const maximum of [0, 1, 2, 4, 5, 29, 32, 37, 40, 41, 1024, 81920, 1000000]) {
+    const { step, ceiling } = scaleFor(maximum);
+    assert.ok(Number.isInteger(step) && step >= 1);
+    assert.equal(ceiling, 4 * step);
+    assert.ok(ceiling >= maximum);
+  }
+});
+
+test('chaque segment de courbe reste entre les deux mesures', () => {
+  const path = curve([[0, 20], [10, 50], [20, 0], [30, 0]]);
+  assert.equal(path, 'M0 20 C4 20 6 50 10 50 C14 50 16 0 20 0 C24 0 26 0 30 0');
+});
+
+test('chaque profil dispose de son action principale et des deux vues communes', () => {
+  const expected = {
+    enrollment_agent: ['enrolement', 'patients'],
+    emergency_agent: ['urgence', 'cas'],
+    doctor: ['medecin'],
+    admin: ['administration', 'references'],
+    auditor: ['audit'],
+  };
+  for (const [role, entries] of Object.entries(expected)) {
+    const { primary, routes } = profileFor(role);
+    assert.ok(primary);
+    assert.deepEqual(routes.map(([key]) => key), ['accueil', 'activite', ...entries]);
+  }
 });

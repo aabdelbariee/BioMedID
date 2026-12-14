@@ -1,76 +1,180 @@
 import { api } from '../api.js';
-import { academicBanner, button, card, el, emptyState, field, formatDate, notice, pageHeading, safeCode, setBusy, statusPill, table } from '../components.js';
+import {
+  button, card, el, field, formatDate, loading, notice, pageHeading, safeCode, setBusy, statusPill, table,
+} from '../components.js';
+import { control, row, stack, value } from './workflow.js';
 
-const ACTIONS = [
-  { value: '', label: 'Toutes les actions' },
-  { value: 'login_success', label: 'Connexion réussie' },
-  { value: 'login_failure', label: 'Échec de connexion' },
-  { value: 'mfa_success', label: 'MFA validée' },
-  { value: 'authorization_created', label: 'Autorisation créée' },
-  { value: 'search_performed', label: 'Recherche effectuée' },
-  { value: 'search_refused', label: 'Recherche refusée' },
-  { value: 'summary_access_granted', label: 'Accès résumé accordé' },
-  { value: 'summary_accessed', label: 'Résumé consulté' },
-  { value: 'enrollment', label: 'Enrôlement' },
-  { value: 'access_denied', label: 'Accès refusé' },
-  { value: 'replay_blocked', label: 'Rejeu bloqué' },
-];
+const ACTIONS = {
+  login_success: 'Mot de passe validé', login_failure: 'Échec de connexion',
+  mfa_success: 'MFA validée', mfa_failure: 'Échec MFA', account_locked: 'Verrouillage du compte',
+  account_suspended: 'Suspension du compte', account_reactivated: 'Réactivation du compte',
+  session_revoked: 'Déconnexion', authorization_created: 'Autorisation créée',
+  authorization_refused: 'Autorisation refusée', authorization_expired: 'Autorisation expirée',
+  authorization_consumed: 'Autorisation utilisée', search_performed: 'Recherche effectuée',
+  search_refused: 'Recherche refusée', summary_access_granted: 'Accès au résumé accordé',
+  summary_accessed: 'Résumé consulté', summary_access_refused: 'Accès au résumé refusé',
+  case_created: 'Ouverture du cas', case_closed: 'Clôture du cas', enrollment: 'Enrôlement',
+  reference_suspended: 'Suspension de référence', reference_reactivated: 'Réactivation de référence',
+  reference_revoked: 'Révocation de référence', reference_deleted: 'Suppression de référence',
+  access_denied: 'Accès refusé', replay_blocked: 'Rejeu bloqué', error: 'Erreur',
+};
+const OUTCOMES = {
+  success: 'Succès', failure: 'Échec', denied: 'Accès refusé', blocked: 'Bloqué', refused: 'Refusé',
+  locked: 'Verrouillé', revoked: 'Révoqué', candidate: 'Candidat non confirmé',
+  password_ok: 'MFA en attente', inconclusive: 'Inconclusif', unknown: 'Inconnu',
+};
+const ROLES = {
+  admin: 'Administration', doctor: 'Médecin', auditor: 'Audit',
+  enrollment_agent: 'Enrôlement', emergency_agent: 'Urgences', unknown: 'Inconnu',
+};
+const PAGE_SIZE = 12;
 
-export function renderAuditor() {
+function fillOptions(element, values, labels) {
+  const select = control(element);
+  const previous = select.value;
+  const items = [...new Set(values)].sort((a, b) => (labels[a] || a).localeCompare(labels[b] || b, 'fr'));
+  select.replaceChildren(select.options[0], ...items.map((item) =>
+    el('option', { text: labels[item] || item, attrs: { value: item } })));
+  if (items.includes(previous)) select.value = previous;
+}
+
+function eventRow(event) {
+  const tone = event.outcome === 'success' ? 'success'
+    : ['failure', 'blocked', 'denied', 'refused', 'locked'].includes(event.outcome) ? 'danger'
+      : event.outcome === 'password_ok' ? 'info' : 'warning';
+  const role = ROLES[event.role] || event.role;
+  return [
+    formatDate(event.timestamp),
+    el('div', { className: 'stack-sm' }, [
+      ACTIONS[event.action] || event.action,
+      event.reason_code && el('span', { className: 'field-hint', text: event.reason_code }),
+    ]),
+    el('div', { className: 'stack-sm' }, [
+      event.actor === 'unknown' ? 'Inconnu' : event.actor,
+      el('span', { className: 'field-hint', text: role }),
+    ]),
+    statusPill(OUTCOMES[event.outcome] || event.outcome, tone),
+    event.case_id || event.object_ref ? safeCode(event.case_id || event.object_ref) : '—',
+  ];
+}
+
+export function renderAuditor({ selection } = {}) {
   const root = el('div', { className: 'content-inner', id: 'main-content' });
-  const state = { events: [], loaded: false };
-  root.append(academicBanner(), pageHeading('Journal d’audit', 'Traçabilité expurgée', 'Consultez les événements autorisés par le serveur. Les champs biométriques, secrets et données médicales ne sont jamais présents dans ce flux.'));
-  const feedback = el('div', { className: 'stack-sm', attrs: { 'aria-live': 'polite' } });
-  function showFeedback(message, type = 'info', title = '') { feedback.replaceChildren(message ? notice(message, type, title) : el('span')); }
+  const refresh = button('Actualiser', { variant: 'primary', icon: 'refresh-cw' });
+  const reset = button('Réinitialiser les filtres', { className: 'button-small' });
+  const query = field({
+    id: 'audit-case', label: 'Recherche', type: 'search', placeholder: 'Cas, acteur, référence…',
+    maxLength: 128, value: selection, autocomplete: 'off',
+  });
+  const action = field({
+    id: 'audit-action', label: 'Action', type: 'select', options: [{ value: '', label: 'Toutes les actions' }],
+  });
+  const outcome = field({
+    id: 'audit-outcome', label: 'Résultat', type: 'select', options: [{ value: '', label: 'Tous les résultats' }],
+  });
+  const start = field({ id: 'audit-date', label: 'Du', type: 'date' });
+  const end = field({ id: 'audit-end', label: 'Au', type: 'date' });
+  const filters = el('div', { className: 'audit-filters' }, [query, action, outcome, start, end]);
+  const integrity = el('div');
+  const region = el('div');
+  const count = el('span', { className: 'field-hint', attrs: { role: 'status' } });
+  const previous = button('Précédent', { className: 'button-small', icon: 'chevron-left' });
+  const next = button('Suivant', { className: 'button-small', icon: 'chevron-right' });
+  const pager = el('div', { className: 'workflow-tools' }, [count, row(previous, next)]);
+  const sort = button('Plus récents en premier', { className: 'button-small' });
+  let events = null;
+  let matches = [];
+  let newest = true;
+  let page = 0;
 
-  const filters = el('div', { className: 'form-grid' });
-  const action = field({ id: 'audit-action', label: 'Action', type: 'select', options: ACTIONS });
-  const outcome = field({ id: 'audit-outcome', label: 'Résultat', type: 'select', options: [{ value: '', label: 'Tous les résultats' }, { value: 'success', label: 'Succès' }, { value: 'failure', label: 'Échec' }, { value: 'denied', label: 'Refusé' }, { value: 'blocked', label: 'Bloqué' }] });
-  const caseFilter = field({ id: 'audit-case', label: 'Cas ou identifiant', placeholder: 'CASE_…', maxLength: 128 });
-  const dateFilter = field({ id: 'audit-date', label: 'Depuis le', type: 'date' });
-  const loadButton = button('Charger les événements', { variant: 'primary', type: 'button' });
-  filters.append(action, outcome, caseFilter, dateFilter, el('div', { className: 'form-actions' }, [loadButton]));
-  const eventsRegion = el('div', { className: 'stack' }, [emptyState('Chargez le journal pour afficher les événements expurgés.')]);
+  function renderPage() {
+    const offset = page * PAGE_SIZE;
+    const visible = matches.slice(offset, offset + PAGE_SIZE);
+    previous.disabled = !page;
+    next.disabled = offset + PAGE_SIZE >= matches.length;
+    pager.hidden = !matches.length;
+    count.textContent = (offset + 1) + '–' + (offset + visible.length) + ' sur ' + matches.length;
+    region.replaceChildren(table(
+      ['Date et heure', 'Action', 'Acteur', 'Résultat', 'Cas ou objet'], visible.map(eventRow),
+      events.length ? 'Aucun événement ne correspond aux filtres.' : 'Le journal est vide.',
+    ));
+  }
 
-  function filteredEvents() {
-    const actionValue = action.querySelector('select').value;
-    const outcomeValue = outcome.querySelector('select').value;
-    const caseValue = caseFilter.querySelector('input').value.trim().toLowerCase();
-    const sinceValue = dateFilter.querySelector('input').value;
-    const since = sinceValue ? new Date(`${sinceValue}T00:00:00`).getTime() : null;
-    return state.events.filter((event) => {
-      if (actionValue && event.action !== actionValue) return false;
-      if (outcomeValue && event.outcome !== outcomeValue) return false;
-      if (caseValue && ![event.case_id, event.object_ref, event.authorization_id].some((item) => String(item || '').toLowerCase().includes(caseValue))) return false;
-      if (since !== null && new Date(event.timestamp).getTime() < since) return false;
-      return true;
+  function filterEvents() {
+    if (!events) return;
+    const from = value(start);
+    const to = value(end);
+    if (from && to && from > to) {
+      pager.hidden = true;
+      region.replaceChildren(notice('La date de début doit précéder ou égaler la date de fin.', 'error'));
+      return;
+    }
+    const lower = from ? Date.parse(from + 'T00:00:00') : -Infinity;
+    const upper = to ? Date.parse(to + 'T23:59:59.999') : Infinity;
+    const term = value(query).toLowerCase();
+    const selectedAction = value(action);
+    const selectedOutcome = value(outcome);
+    matches = events.filter((item) => {
+      if (item.time < lower || item.time > upper) return false;
+      if (selectedAction && item.action !== selectedAction) return false;
+      if (selectedOutcome && item.outcome !== selectedOutcome) return false;
+      return !term || [item.case_id, item.actor, item.object_ref, item.authorization_id, item.reason_code]
+        .some((entry) => entry?.toLowerCase().includes(term));
     });
+    if (!newest) matches.reverse();
+    page = 0;
+    renderPage();
   }
-  function renderEvents() {
-    const rows = filteredEvents().map((event) => [
-      formatDate(event.timestamp),
-      event.action,
-      event.role,
-      event.actor,
-      statusPill(event.outcome, event.outcome === 'success' ? 'success' : ['denied', 'blocked'].includes(event.outcome) ? 'danger' : 'warning'),
-      event.case_id ? safeCode(event.case_id) : '—',
-      event.reason_code || '—',
-    ]);
-    eventsRegion.replaceChildren(table(['Date', 'Action', 'Rôle', 'Acteur', 'Résultat', 'Cas', 'Motif'], rows, 'Aucun événement ne correspond aux filtres.'));
-  }
-  [action, outcome, caseFilter, dateFilter].forEach((control) => control.addEventListener('input', () => { if (state.loaded) renderEvents(); }));
-  loadButton.addEventListener('click', async () => {
-    setBusy(loadButton, true, 'Lecture…');
+
+  async function loadEvents() {
+    setBusy(refresh, true, 'Actualisation…');
+    pager.hidden = true;
+    events = null;
+    matches = [];
+    integrity.replaceChildren();
+    region.replaceChildren(loading('Chargement du journal…'));
     try {
       const response = await api.auditEvents();
-      state.events = Array.isArray(response?.events) ? response.events : [];
-      state.loaded = true;
-      renderEvents();
-      showFeedback(`${state.events.length} événement(s) expurgé(s) reçus du backend.`, 'success', 'Journal chargé');
-    } catch (error) { showFeedback(error.message, 'error', 'Journal inaccessible'); }
-    finally { setBusy(loadButton, false); }
-  });
+      events = response.events.map((event) => ({ ...event, time: Date.parse(event.timestamp) }))
+        .sort((a, b) => b.time - a.time || b.event_id - a.event_id);
+      fillOptions(action, events.map((item) => item.action), ACTIONS);
+      fillOptions(outcome, events.map((item) => item.outcome), OUTCOMES);
+      if (typeof response.integrity === 'boolean') {
+        integrity.append(response.integrity
+          ? statusPill('Chaîne d’audit vérifiée', 'success')
+          : notice('Le contrôle d’intégrité du journal a échoué.', 'error'));
+      }
+      filterEvents();
+    } catch (error) {
+      events = null;
+      region.replaceChildren(notice(error.message, 'error', 'Journal indisponible'));
+    } finally {
+      setBusy(refresh, false);
+    }
+  }
 
-  root.append(feedback, card('Filtres', 'La recherche s’effectue dans les événements déjà autorisés par le serveur', filters, { icon: '⌕' }), el('div', { className: 'section-gap' }, [card('Événements', 'Aucun HMAC interne n’est exposé par cette API', el('div', { className: 'stack' }, [notice('L’intégrité de la chaîne HMAC est vérifiée côté serveur. La présente route ne fournit pas de preuve cryptographique interne au navigateur.', 'info', 'Intégrité côté serveur'), eventsRegion]), { icon: '▤' })]));
+  filters.addEventListener('input', filterEvents);
+  refresh.addEventListener('click', loadEvents);
+  previous.addEventListener('click', () => { page -= 1; renderPage(); });
+  next.addEventListener('click', () => { page += 1; renderPage(); });
+  sort.addEventListener('click', () => {
+    newest = !newest;
+    sort.textContent = newest ? 'Plus récents en premier' : 'Plus anciens en premier';
+    filterEvents();
+  });
+  reset.addEventListener('click', () => {
+    for (const wrapper of [query, action, outcome, start, end]) control(wrapper).value = '';
+    filterEvents();
+    control(query).focus();
+  });
+  root.append(
+    pageHeading('Audit', 'Journal d’activité', 'Consultez les événements autorisés en heure locale.', [refresh]),
+    card('Filtres', '', stack(filters, row(reset)), { icon: 'filter' }),
+    el('div', { className: 'section-gap' }, [
+      card('Événements', '', stack(el('div', { className: 'workflow-tools' }, [integrity, sort]), region, pager),
+        { icon: 'list' }),
+    ]),
+  );
+  loadEvents();
   return root;
 }

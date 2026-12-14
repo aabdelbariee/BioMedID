@@ -5,7 +5,6 @@ const state = {
   partialToken: null,
   actor: null,
   error: null,
-  busy: false,
 };
 const listeners = new Set();
 
@@ -34,54 +33,38 @@ export function currentAuth() {
 }
 
 export async function startLogin(staffId, password) {
-  update({ busy: true, error: null });
   try {
     const result = await api.login(staffId.trim(), password);
-    update({ phase: 'mfa', partialToken: result.partial_token, busy: false, error: null });
-    return result;
+    update({ phase: 'mfa', partialToken: result.partial_token, error: null });
   } catch (error) {
-    update({ busy: false, error });
-    throw error;
+    update({ error: error.status === 401 ? new Error('Identifiant ou mot de passe incorrect.') : error });
   }
 }
 
 export async function verifyMfa(code) {
   if (!state.partialToken) throw new Error('Session MFA manquante');
-  update({ busy: true, error: null });
   try {
     const result = await api.verifyMfa(state.partialToken, code.trim());
     setAccessToken(result.token);
     const actor = await api.me();
-    update({ phase: 'authenticated', partialToken: null, actor, busy: false, error: null });
-    return actor;
+    update({ phase: 'authenticated', partialToken: null, actor, error: null });
   } catch (error) {
     clearAccessToken();
-    update({ busy: false, error });
-    throw error;
+    if (state.phase === 'mfa') {
+      update({ error: error.status === 401 ? new Error('Code refusé ou délai dépassé. Vérifiez le code ou reconnectez-vous.') : error });
+    }
   }
 }
 
-export async function refreshActor() {
-  if (state.phase !== 'authenticated') return null;
-  try {
-    const actor = await api.me();
-    update({ actor, error: null });
-    return actor;
-  } catch (error) {
-    clearSession();
-    throw error;
-  }
-}
-
-export async function signOut({ notifyServer = true } = {}) {
-  const wasAuthenticated = state.phase === 'authenticated';
-  if (notifyServer && wasAuthenticated) {
-    try { await api.logout(); } catch { /* La révocation côté serveur reste idempotente. */ }
-  }
+export async function signOut() {
+  const logout = api.logout();
   clearSession();
+  try { await logout; } catch {
+    if (state.phase === 'signed_out') update({ error: new Error('Session locale fermée. Révocation non confirmée par le serveur.') });
+  }
 }
 
-export function clearSession() {
+export function clearSession(error = null) {
   clearAccessToken();
-  update({ phase: 'signed_out', partialToken: null, actor: null, error: null, busy: false });
+  update({ phase: 'signed_out', partialToken: null, actor: null, error });
 }

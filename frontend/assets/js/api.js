@@ -26,11 +26,6 @@ export function hasAccessToken() {
   return Boolean(accessToken);
 }
 
-function makeRequestId() {
-  if (globalThis.crypto?.randomUUID) return `web-${globalThis.crypto.randomUUID()}`;
-  return `web-${Date.now()}-${Math.random().toString(16).slice(2)}`;
-}
-
 function userMessage(code, fallback) {
   const messages = {
     UNAUTHORIZED: 'La session est absente, invalide ou expirée.',
@@ -92,7 +87,7 @@ export async function request(path, {
   const bearer = token || accessToken;
   if (bearer && (!skipAuth || token)) headers.set('Authorization', `Bearer ${bearer}`);
   if (antiReplay) {
-    headers.set('X-Request-Id', makeRequestId());
+    headers.set('X-Request-Id', 'web-' + crypto.getRandomValues(new Uint32Array(4)).join('-'));
     headers.set('X-Timestamp', String(Date.now() / 1000));
   }
 
@@ -103,7 +98,7 @@ export async function request(path, {
   }
 
   const abort = combineAbortSignals(signal, timeoutMs);
-  let response;
+  let response, payload;
   try {
     response = await fetch(`${API_PREFIX}${path}`, {
       method,
@@ -111,9 +106,11 @@ export async function request(path, {
       body: serializedBody,
       signal: abort.signal,
       credentials: 'same-origin',
+      cache: 'no-store',
     });
+    payload = await parseResponse(response);
   } catch (error) {
-    if (error?.name === 'AbortError') {
+    if (abort.signal.aborted || error?.name === 'AbortError') {
       throw new ApiError('La requête a été annulée ou a dépassé le délai.', { code: 'REQUEST_TIMEOUT' });
     }
     throw new ApiError('API inaccessible. Vérifiez que le serveur FastAPI est démarré.', { code: 'NETWORK_ERROR' });
@@ -121,17 +118,18 @@ export async function request(path, {
     abort.cleanup();
   }
 
-  const payload = await parseResponse(response);
   if (!response.ok) {
     const error = payload?.error || {};
     const code = error.code || payload?.code || `HTTP_${response.status}`;
-    const fallback = error.message || payload?.message || `La requête a échoué (${response.status}).`;
+    const fallback = response.status >= 500 ? 'Service indisponible. Réessayez dans un instant.'
+      : error.message || `La requête a échoué (${response.status}).`;
     const apiError = new ApiError(userMessage(code, fallback), { status: response.status, code, details: payload });
-    if (response.status === 401 && !skipAuth) {
+    if (response.status === 401 && !skipAuth && bearer && bearer === accessToken) {
       window.dispatchEvent(new CustomEvent('biomed:session-expired', { detail: { code } }));
     }
     throw apiError;
   }
+  if (!payload) throw new ApiError('Réponse du service illisible.', { code: 'INVALID_RESPONSE' });
   return payload;
 }
 
@@ -142,7 +140,8 @@ export const api = {
   }),
   me: () => request('/auth/me'),
   logout: () => request('/auth/logout', { method: 'POST' }),
-  health: (options = {}) => request('/health', options),
+  health: (signal) => request('/health', { signal, skipAuth: true, timeoutMs: 6000 }),
+  overview: (days, signal) => request('/dashboard/overview?days=' + days, { signal }),
   createPatient: (payload) => request('/patients', { method: 'POST', body: payload }),
   getPatient: (patientId) => request(`/patients/${encodeURIComponent(patientId)}`),
   enroll: (patientId, { galleryId, face, fingerprint, replaceExisting = false }) => {
@@ -155,6 +154,7 @@ export const api = {
   },
   createCase: (payload) => request('/emergencies', { method: 'POST', body: payload }),
   getCase: (caseId) => request(`/emergencies/${encodeURIComponent(caseId)}`),
+  reviewCase: (caseId) => request(`/emergencies/${encodeURIComponent(caseId)}/review`),
   authorizeSearch: (caseId, medicalReason) => request('/emergencies/authorizations', {
     method: 'POST', body: { case_id: caseId, medical_reason: medicalReason }, antiReplay: true,
   }),

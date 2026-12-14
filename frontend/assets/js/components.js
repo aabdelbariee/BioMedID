@@ -28,8 +28,24 @@ export function clear(node) {
   return node;
 }
 
-export function icon(symbol, label = '') {
-  return el('span', { className: 'nav-icon', text: symbol, attrs: { 'aria-hidden': label ? 'false' : 'true', title: label || undefined } });
+export function svg(tag, attributes = {}) {
+  const node = document.createElementNS('http://www.w3.org/2000/svg', tag);
+  for (const [name, value] of Object.entries(attributes)) node.setAttribute(name, value);
+  return node;
+}
+
+export function icon(symbol, size = 18) {
+  const node = svg('svg', { class: 'icon', width: size, height: size, 'aria-hidden': true });
+  node.append(svg('use', { href: '/assets/icons/sprite.svg#' + symbol }));
+  return node;
+}
+
+export function iconButton(label, symbol, handler, className = '') {
+  return el('button', {
+    className: 'icon-button ' + className,
+    attrs: { type: 'button', 'aria-label': label, title: label },
+    on: { click: handler },
+  }, [icon(symbol)]);
 }
 
 export function button(label, options = {}) {
@@ -46,10 +62,11 @@ export function button(label, options = {}) {
 export function field({ id, label, type = 'text', hint, required = false, placeholder, value = '', autocomplete, accept, pattern, minLength, maxLength, options, name = id }) {
   const controlOptions = {
     id,
-    name,
     className: type === 'file' ? 'file-control' : '',
     attrs: {
-      type,
+      name,
+      type: ['textarea', 'select'].includes(type) ? undefined : type,
+      'aria-describedby': hint ? id + '-hint' : undefined,
       ...(required ? { required: 'required' } : {}),
       ...(placeholder ? { placeholder } : {}),
       ...(autocomplete ? { autocomplete } : {}),
@@ -75,7 +92,7 @@ export function field({ id, label, type = 'text', hint, required = false, placeh
     if (type !== 'file') control.value = value;
   }
   const children = [el('label', { text: `${label}${required ? ' *' : ''}`, attrs: { for: id } }), control];
-  if (hint) children.push(el('span', { className: 'field-hint', text: hint }));
+  if (hint) children.push(el('span', { id: id + '-hint', className: 'field-hint', text: hint }));
   return el('div', { className: 'field' }, children);
 }
 
@@ -88,7 +105,7 @@ export function checkbox({ id, label, checked = false, hint }) {
 export function card(title, subtitle, body, options = {}) {
   const heading = el('div', { className: 'card-title' }, [el('h2', { text: title }), ...(subtitle ? [el('p', { className: 'card-subtitle', text: subtitle })] : [])]);
   const headerChildren = [heading];
-  if (options.icon) headerChildren.push(el('div', { className: 'card-icon', text: options.icon, attrs: { 'aria-hidden': 'true' } }));
+  if (options.icon) headerChildren.unshift(el('div', { className: 'card-icon' }, [icon(options.icon, 20)]));
   return el('section', { className: `card ${options.className || ''}`.trim(), attrs: options.attrs }, [
     el('div', { className: 'card-header' }, headerChildren),
     el('div', { className: 'card-body' }, [body]),
@@ -96,18 +113,11 @@ export function card(title, subtitle, body, options = {}) {
 }
 
 export function notice(message, type = 'info', title = '') {
-  const symbol = type === 'success' ? '✓' : type === 'error' ? '!' : type === 'warning' ? '!' : 'i';
+  const symbol = { success: 'circle-check', error: 'circle-alert', warning: 'triangle-alert' }[type] || 'info';
   const content = title ? [el('strong', { text: title }), el('span', { text: message })] : [message];
   return el('div', { className: `notice notice-${type}`, attrs: { role: type === 'error' ? 'alert' : 'status' } }, [
-    el('span', { className: 'notice-icon', text: symbol, attrs: { 'aria-hidden': 'true' } }),
+    icon(symbol),
     el('div', { className: 'stack-sm' }, content),
-  ]);
-}
-
-export function academicBanner() {
-  return el('aside', { className: 'academic-banner', attrs: { role: 'note' } }, [
-    el('span', { className: 'banner-icon', text: '◆', attrs: { 'aria-hidden': 'true' } }),
-    el('span', {}, [el('strong', { text: 'Simulation académique. ' }), 'BioMed-ID est un prototype universitaire fictif, non validé cliniquement et impropre à une opération médicale réelle.']),
   ]);
 }
 
@@ -119,18 +129,19 @@ export function loading(label = 'Chargement en cours…') {
   return el('span', { className: 'loading' }, [el('span', { className: 'spinner', attrs: { 'aria-hidden': 'true' } }), label]);
 }
 
-export function emptyState(message, symbol = '⌁') {
-  return el('div', { className: 'empty-state' }, [el('div', { className: 'empty-icon', text: symbol, attrs: { 'aria-hidden': 'true' } }), el('p', { text: message })]);
+export function emptyState(message) {
+  return el('div', { className: 'empty-state' }, [icon('inbox', 26), el('p', { text: message })]);
 }
 
 export function table(headers, rows, emptyMessage = 'Aucun élément à afficher.') {
   if (!rows.length) return emptyState(emptyMessage);
   const head = el('thead', {}, [el('tr', {}, headers.map((header) => el('th', { text: header, attrs: { scope: 'col' } })))]);
-  const body = el('tbody', {}, rows.map((row) => el('tr', {}, row.map((cell) => {
-    if (cell instanceof Node) return el('td', {}, [cell]);
-    return el('td', { text: cell === null || cell === undefined ? '—' : String(cell) });
+  const body = el('tbody', {}, rows.map((row) => el('tr', {}, row.map((cell, index) => {
+    const label = el('span', { className: 'cell-label', text: headers[index], attrs: { 'aria-hidden': true } });
+    return el('td', {}, [label, cell instanceof Node ? cell : el('span', { text: cell ?? '—' })]);
   }))));
-  return el('div', { className: 'table-wrap' }, [el('table', {}, [head, body])]);
+  return el('div', { className: 'table-wrap', attrs: { tabindex: 0, role: 'region',
+    'aria-label': headers.join(', ') } }, [el('table', {}, [head, body])]);
 }
 
 export function formatDate(value) {
@@ -143,12 +154,12 @@ export function formatDate(value) {
 export function setBusy(submitButton, busy, label = 'Traitement…') {
   if (!submitButton) return;
   if (busy) {
-    submitButton.dataset.previousLabel = submitButton.textContent;
-    submitButton.textContent = label;
+    submitButton.savedNodes = Array.from(submitButton.childNodes);
+    submitButton.replaceChildren(el('span', { className: 'spinner' }), label);
     submitButton.disabled = true;
   } else {
-    submitButton.textContent = submitButton.dataset.previousLabel || submitButton.textContent;
-    delete submitButton.dataset.previousLabel;
+    if (submitButton.savedNodes) submitButton.replaceChildren(...submitButton.savedNodes);
+    delete submitButton.savedNodes;
     submitButton.disabled = false;
   }
 }

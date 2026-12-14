@@ -1,6 +1,7 @@
-import { clear, el, icon, notice } from './components.js';
+import { el, icon, iconButton } from './components.js';
 import { clearSession, currentAuth, signOut, startLogin, subscribe, verifyMfa } from './auth.js';
-import { currentRoute, navigate, onRouteChange, registerRoutes, startRouter } from './router.js';
+import { currentRoute, navigate, profileFor, pushRoute } from './router.js';
+import { openHelp, openSearch } from './commands.js';
 import { renderLogin } from './pages/login.js';
 import { renderHome } from './pages/home.js';
 import { renderEnrollment } from './pages/enrollment.js';
@@ -10,108 +11,164 @@ import { renderAdmin } from './pages/admin.js';
 import { renderAuditor } from './pages/auditor.js';
 
 const app = document.getElementById('app');
-const roleLabels = {
-  enrollment_agent: 'Agent d’enrôlement',
-  emergency_agent: 'Agent des urgences',
-  doctor: 'Médecin',
-  admin: 'Administrateur',
-  auditor: 'Auditeur',
+const screens = {
+  enrollment_agent: renderEnrollment, emergency_agent: renderEmergency,
+  doctor: renderDoctor, admin: renderAdmin, auditor: renderAuditor,
 };
-const roleRoutes = {
-  enrollment_agent: ['accueil', 'enrolement'],
-  emergency_agent: ['accueil', 'urgence'],
-  doctor: ['accueil', 'medecin'],
-  admin: ['accueil', 'administration'],
-  auditor: ['accueil', 'audit'],
-};
-const routeMeta = {
-  accueil: { label: 'Vue d’ensemble', symbol: '⌂' },
-  enrolement: { label: 'Enrôlement', symbol: '＋' },
-  urgence: { label: 'Poste urgence', symbol: '✚' },
-  medecin: { label: 'Espace médecin', symbol: '✦' },
-  administration: { label: 'Administration', symbol: '◎' },
-  audit: { label: 'Journal d’audit', symbol: '▤' },
-};
+const compact = matchMedia('(max-width: 960px)');
+let minimized = false;
+let pageScope;
+let preferences = {};
 
-registerRoutes({ accueil: {}, enrolement: {}, urgence: {}, medecin: {}, administration: {}, audit: {} });
-
-function applyTheme(theme) {
-  const resolved = theme === 'dark' ? 'dark' : 'light';
-  document.documentElement.dataset.theme = resolved;
-  try { localStorage.setItem('biomed-theme', resolved); } catch { /* Préférence non critique. */ }
-}
-
-function initialTheme() {
-  try {
-    const stored = localStorage.getItem('biomed-theme');
-    if (stored === 'dark' || stored === 'light') return stored;
-  } catch { /* Navigateur sans stockage : thème clair. */ }
-  return window.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
-}
-
-function renderShell(auth) {
-  const actor = auth.actor;
-  const allowed = roleRoutes[actor.role] || ['accueil'];
-  let route = currentRoute();
-  if (!allowed.includes(route)) route = 'accueil';
-  const shell = el('div', { className: 'app-shell' });
-  const themeButton = el('button', { className: 'icon-button', text: document.documentElement.dataset.theme === 'dark' ? '☼' : '☾', attrs: { type: 'button', 'aria-label': 'Changer de thème', title: 'Changer de thème' }, on: { click: () => applyTheme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark') } });
-  const logoutButton = el('button', { className: 'text-button', text: 'Se déconnecter', attrs: { type: 'button' }, on: { click: () => signOut() } });
-  const topbar = el('header', { className: 'topbar' }, [
-    el('a', { className: 'brand', attrs: { href: '#accueil', 'aria-label': 'BioMed-ID · vue d’ensemble' } }, [el('img', { attrs: { src: '/assets/icons/logo.svg', alt: '' } }), el('span', { className: 'brand-copy' }, [el('span', { className: 'brand-name', text: 'BioMed-ID' }), el('span', { className: 'brand-tagline', text: 'Confiance numérique' })])]),
-    el('span', { className: 'topbar-spacer' }),
-    el('div', { className: 'actor-chip' }, [el('span', { className: 'actor-dot', attrs: { 'aria-hidden': 'true' } }), el('span', {}, [el('strong', { text: actor.staff_id }), ` · ${roleLabels[actor.role] || actor.role}`])]),
-    themeButton,
-    logoutButton,
-  ]);
-  const navLinks = allowed.map((name) => {
-    const meta = routeMeta[name];
-    return el('li', {}, [el('a', { className: 'nav-link', attrs: { href: `#${name}`, 'aria-current': route === name ? 'page' : undefined } }, [icon(meta.symbol), el('span', { text: meta.label })])]);
+function themeButton() {
+  function paint() {
+    const dark = document.documentElement.dataset.theme === 'dark';
+    toggle.replaceChildren(icon(dark ? 'sun' : 'moon', 19));
+    toggle.setAttribute('aria-pressed', String(dark));
+    toggle.title = dark ? 'Passer en mode clair' : 'Passer en mode sombre';
+  }
+  const toggle = iconButton('Changer de thème', 'moon', () => {
+    const theme = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
+    document.documentElement.dataset.theme = theme;
+    try { localStorage.setItem('biomed-theme', theme); } catch { /* Préférence facultative. */ }
+    paint();
   });
-  const sidebar = el('aside', { className: 'sidebar', attrs: { 'aria-label': 'Navigation principale' } }, [
-    el('p', { className: 'nav-label', text: 'Mon espace' }),
-    el('ul', { className: 'nav-list' }, navLinks),
-    el('p', { className: 'sidebar-note', text: 'Accès accordé par le serveur · MFA active · périmètre hospitalier contrôlé à chaque requête.' }),
+  paint();
+  return toggle;
+}
+
+function navButton(label, symbol, click, active = false) {
+  return el('button', {
+    className: 'nav-link', attrs: { title: label, 'aria-label': label, 'aria-current': active ? 'page' : undefined },
+    on: { click },
+  }, [icon(symbol, 19), el('span', { text: label })]);
+}
+
+function renderShell(actor, selection, signal) {
+  const profile = profileFor(actor.role);
+  const [route, title, , mode] = currentRoute(profile);
+  document.title = title + ' · BioMed-ID';
+  const shell = el('div', { className: 'app-shell' });
+  const label = (text) => el('p', { className: 'nav-label', text });
+  const links = new Map();
+  function link([key, text, symbol]) {
+    const item = navButton(text, symbol, () => navigate(key), key === route);
+    links.set(key, item);
+    return item;
+  }
+  // Les deux onglets partagent un formulaire. Conserver sa saisie au changement d’onglet.
+  function onModeChange(existing) {
+    const [key, label] = profile.entries[Number(existing)];
+    pushRoute(key);
+    document.title = label + ' · BioMed-ID';
+    for (const node of links.values()) node.removeAttribute('aria-current');
+    links.get(key).setAttribute('aria-current', 'page');
+  }
+  const sidebar = el('nav', { className: 'sidebar', id: 'menu', attrs: { 'aria-label': 'Navigation principale' } }, [
+    el('a', { className: 'brand', attrs: { href: '#accueil', 'aria-label': 'BioMed-ID · Vue d’ensemble' },
+      on: { click: closeDrawer } }, [
+      el('img', { attrs: { src: '/assets/icons/logo.svg', alt: '' } }), el('span', { text: 'BioMed-ID' }),
+    ]),
+    el('div', { className: 'hospital', attrs: { title: actor.hospital_id } }, [
+      icon('hospital', 20), el('div', {}, [el('small', { text: 'Établissement' }), el('strong', { text: actor.hospital_id })]),
+    ]),
+    label('Général'), ...profile.routes.slice(0, 2).map(link),
+    label(profile.group), ...profile.entries.map(link),
+    el('div', { className: 'spacer' }),
+    navButton('Aide et raccourcis', 'circle-help', () => { closeDrawer(); openHelp(profile); }),
+    navButton('Se déconnecter', 'log-out', signOut),
+    el('div', { className: 'session-note', attrs: { title: 'Double authentification validée' } }, [
+      icon('shield-check', 19), el('span', { text: 'Session sécurisée' }),
+    ]),
   ]);
-  const page = {
-    accueil: () => renderHome({ actor, navigate }),
-    enrolement: () => renderEnrollment({ actor }),
-    urgence: () => renderEmergency({ actor }),
-    medecin: () => renderDoctor({ actor }),
-    administration: () => renderAdmin({ actor }),
-    audit: () => renderAuditor({ actor }),
-  }[route]();
-  const content = el('main', { className: 'content' }, [page]);
-  shell.append(topbar, el('div', { className: 'workspace' }, [sidebar, content]));
+  const drawer = el('dialog', { className: 'drawer', attrs: { 'aria-label': 'Menu' } });
+  const trigger = iconButton('Menu principal', 'panel-left', () => {
+    if (compact.matches) {
+      drawer.showModal();
+      trigger.setAttribute('aria-expanded', 'true');
+    } else {
+      minimized = !minimized;
+      adapt();
+    }
+  });
+  trigger.setAttribute('aria-controls', 'menu');
+  function closeDrawer() { if (drawer.open) drawer.close(); }
+  function adapt() {
+    closeDrawer();
+    shell.classList.toggle('minimized', !compact.matches && minimized);
+    trigger.setAttribute('aria-expanded', String(!compact.matches && !minimized));
+    if (compact.matches) drawer.append(sidebar);
+    else shell.prepend(sidebar);
+  }
+  drawer.addEventListener('close', () => trigger.setAttribute('aria-expanded', 'false'));
+  drawer.addEventListener('click', (event) => { if (event.target === drawer) closeDrawer(); });
+  drawer.append(iconButton('Fermer le menu', 'x', closeDrawer));
+  compact.addEventListener('change', adapt, { signal });
+  const initials = actor.staff_id.replace(/^(STF|STAFF)_/i, '').slice(0, 2).toUpperCase();
+  const topbar = el('header', { className: 'topbar' }, [
+    trigger,
+    el('button', { className: 'search-button', attrs: { 'aria-keyshortcuts': 'Control+k Meta+k' },
+      on: { click: () => openSearch(profile, actor.role) } }, [
+      icon('search'), el('span', { text: 'Recherche rapide' }),
+      el('kbd', { text: /Mac/.test(navigator.platform) ? '⌘ K' : 'Ctrl K' }),
+    ]),
+    el('div', { className: 'spacer' }),
+    el('span', { className: 'simulation', attrs: { title: 'Simulation académique · Usage clinique exclu' } }, [
+      icon('graduation-cap', 17), 'Simulation', el('span', { text: 'académique' }),
+    ]),
+    themeButton(),
+    el('div', { className: 'actor', attrs: { title: actor.staff_id + ' · ' + profile.label } }, [
+      el('span', { className: 'avatar', attrs: { 'aria-hidden': true }, text: initials }),
+      el('div', { className: 'actor-info' }, [el('strong', { text: actor.staff_id }), el('small', { text: profile.label })]),
+    ]),
+  ]);
+
+  const options = { actor, profile, selection, mode, onModeChange, signal, preferences, historyOnly: route === 'activite' };
+  const page = ['accueil', 'activite'].includes(route) ? renderHome(options) : screens[actor.role](options);
+  page.tabIndex = -1;
+  shell.append(drawer, topbar, el('main', { className: 'content' }, [page]));
+  adapt();
+  if (route === 'references') queueMicrotask(() => page.querySelector('#admin-reference-id')?.focus());
   return shell;
 }
 
-function render(auth = currentAuth()) {
-  clear(app);
-  if (auth.phase === 'signed_out') {
-    app.append(renderLogin({
-      auth,
-      onLogin: startLogin,
-      onMfa: verifyMfa,
-      onBack: clearSession,
+function render(auth, selection = '') {
+  pageScope?.abort();
+  pageScope = new AbortController();
+  if (auth.phase === 'authenticated') {
+    app.replaceChildren(renderShell(auth.actor, selection, pageScope.signal));
+    document.getElementById('main-content').focus({ preventScroll: true });
+  } else {
+    preferences = {};
+    if (location.hash) history.replaceState(null, '', location.pathname);
+    document.title = 'Connexion · BioMed-ID';
+    app.replaceChildren(renderLogin({
+      auth, onLogin: startLogin, onMfa: verifyMfa, onBack: () => clearSession(), theme: themeButton(),
     }));
-    return;
+    app.querySelector('main').tabIndex = -1;
+    if (auth.phase === 'mfa' || auth.error) app.querySelector('input').focus();
   }
-  if (auth.phase === 'mfa') {
-    app.append(renderLogin({ auth, onLogin: startLogin, onMfa: verifyMfa, onBack: clearSession }));
-    return;
-  }
-  if (!auth.actor) {
-    app.append(notice('État de session incohérent. Reconnectez-vous.', 'error', 'Session indisponible'));
-    return;
-  }
-  app.append(renderShell(auth));
+  window.scrollTo(0, 0);
 }
 
-applyTheme(initialTheme());
-subscribe(render);
-onRouteChange(() => render());
-window.addEventListener('biomed:session-expired', () => {
-  clearSession();
+let theme;
+try { theme = localStorage.getItem('biomed-theme'); } catch { /* Accès désactivé. */ }
+document.documentElement.dataset.theme = theme || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+document.querySelector('.skip-link').addEventListener('click', (event) => {
+  event.preventDefault();
+  document.getElementById('main-content').focus();
 });
-startRouter();
+window.addEventListener('biomed:session-expired', () => clearSession(new Error('Session expirée. Veuillez vous reconnecter.')));
+window.addEventListener('biomed:navigate', (event) => render(currentAuth(), event.detail));
+window.addEventListener('hashchange', () => {
+  if (currentAuth().actor) render(currentAuth());
+});
+window.addEventListener('keydown', (event) => {
+  if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== 'k') return;
+  const { actor } = currentAuth();
+  if (actor && !document.querySelector('dialog[open]')) {
+    event.preventDefault();
+    openSearch(profileFor(actor.role), actor.role);
+  }
+});
+subscribe(render);

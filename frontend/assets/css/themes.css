@@ -1,46 +1,57 @@
-:root,
-[data-theme="light"] {
+@font-face {
+  font-family: Inter;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url('/assets/fonts/inter.woff2') format('woff2');
+}
+
+:root {
   color-scheme: light;
-  --color-navy-950: #071a33;
-  --color-navy-900: #0b2447;
-  --color-navy-800: #12365f;
-  --color-blue-700: #155bb5;
-  --color-blue-500: #287dd5;
-  --color-teal-600: #087f78;
-  --color-teal-500: #0aa69a;
-  --color-green-700: #18764d;
-  --color-amber-700: #9b6200;
-  --color-red-700: #b3261e;
-  --color-bg: #f3f6fb;
-  --color-surface: #ffffff;
-  --color-surface-muted: #eaf0f7;
-  --color-border: #c9d6e5;
-  --color-text: #10243d;
-  --color-text-muted: #52657b;
-  --color-focus: #0b7fce;
-  --shadow-sm: 0 2px 8px rgba(7, 26, 51, .07);
-  --shadow-md: 0 12px 32px rgba(7, 26, 51, .11);
+  --bg: #f5f7fb;
+  --surface: #fff;
+  --subtle: #f5f8fc;
+  --hover: #f1f5fb;
+  --border: #e1e7f0;
+  --field: #c6d1e1;
+  --ink: #142139;
+  --muted: #586981;
+  --blue: #2059cd;
+  --accent: #215de4;
+  --accent-hover: #184dc4;
+  --focus: #2072ea;
+  --green: #087654;
+  --red: #b02a39;
+  --amber: #945408;
+  --purple: #7045d5;
+  --teal: #008477;
+  --series-a: #2b67ef;
+  --series-b: #00938b;
+  --shadow: 0 2px 4px #12274904, 0 1px 2px #12274904;
+  --side: #101e36;
+  --side-muted: #a7b8d0;
 }
 
 [data-theme="dark"] {
   color-scheme: dark;
-  --color-navy-950: #ecf4ff;
-  --color-navy-900: #d6e8ff;
-  --color-navy-800: #b8d4f6;
-  --color-blue-700: #77b7ff;
-  --color-blue-500: #6faaf2;
-  --color-teal-600: #66d7ca;
-  --color-teal-500: #58c6bb;
-  --color-green-700: #69d39b;
-  --color-amber-700: #ffd27b;
-  --color-red-700: #ff9b96;
-  --color-bg: #0b1728;
-  --color-surface: #12243a;
-  --color-surface-muted: #1a304a;
-  --color-border: #35516e;
-  --color-text: #edf5ff;
-  --color-text-muted: #b5c6d9;
-  --color-focus: #72c8ff;
-  --shadow-sm: 0 2px 10px rgba(0, 0, 0, .24);
-  --shadow-md: 0 16px 36px rgba(0, 0, 0, .32);
+  --bg: #0b1322;
+  --surface: #131f32;
+  --subtle: #192841;
+  --hover: #1a2c47;
+  --border: #273853;
+  --field: #495f80;
+  --ink: #edf4ff;
+  --muted: #abbcd3;
+  --blue: #8eb8ff;
+  --accent: #2661db;
+  --accent-hover: #174ecb;
+  --focus: #8dc6ff;
+  --green: #60dfb7;
+  --red: #ffa5ad;
+  --amber: #ffcb81;
+  --purple: #bc9aff;
+  --teal: #48d7c1;
+  --series-a: #79a8ff;
+  --series-b: #43d8c7;
+  --shadow: 0 2px 5px #0001;
+  --side: #0e192c;
 }
