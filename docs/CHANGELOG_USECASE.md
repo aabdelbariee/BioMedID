@@ -38,7 +38,26 @@ Objectif de sortie : baseline non dégradée ; couverture ≥ 85 % sur `security
 
 ## MODIFIÉ (corrections E2 du v2.5)
 
-_(rempli au fil des phases)_
+### Phase 1 — Corrections des autorisations et du résumé (§3.a–e)
+
+| Correction | Raison | Fichier(s) | Test(s) |
+|---|---|---|---|
+| §3.a Autorisation liée à `case_id` + **agent désigné** + **hôpital** + **finalité** ; cycle `pending/active/consumed/expired/revoked` ; expire à **10 min** | Le v2.5 ne liait l'autorisation ni à l'agent ni à l'hôpital, et n'avait que 3 états (ttl 5 min) | `security/authorizations.py`, `security/schema.sql` (colonnes `agent_id`, `hospital_id`, `purpose`), `security/models.py` (`AuthorizationStatus`), `security/config.py` (ttl 600 s) | `test_authz_usecase.py::test_agent_non_designe_refuse`, `::test_autorisation_autre_hopital_refuse`, `::test_finalite_et_hopital_enregistres`, `::test_expiration_par_defaut_dix_minutes`, `::test_pending_puis_activation_puis_consommation`, `::test_revocation_bloque_la_recherche`, `::test_expiration_marque_le_statut` |
+| §3.b Consommation **atomique à la première recherche réellement exécutée** ; une capture de mauvaise qualité ne consomme pas | Le v2.5 consommait avant le contrôle qualité | `security/authorizations.py` (`verify_search_authorization` lecture seule + `consume_search_authorization` atomique) | `::test_verify_ne_consomme_pas`, `::test_consume_apres_verify_puis_reutilisation_refusee` |
+| §3.c Le compte qui **autorise ≠** le compte qui **capture** | Renforce la séparation au-delà du RBAC | `security/authorizations.py` (refus `agent_id == doctor`) | `::test_medecin_ne_peut_pas_se_designer_agent` |
+| §3.d Résumé : le serveur **ne fait pas confiance au client** (décision ni `candidate_id`) ; provenance du candidat vérifiée depuis CE dossier + consentement | Le v2.5 acceptait `decision`/`candidate_id` du client | `security/authorizations.py` (`record_search_result`, `request_summary_access` revu), `security/access.py` (enregistrement du résultat), `security/router.py` (retrait de `decision`), `security/schema.sql` (table `authorized_search_results`) | `test_authorizations.py::test_resume_sans_resultat_de_recherche_refuse`, `::test_resume_candidat_non_concluant_refuse`, `::test_resume_candidat_hors_dossier_refuse`, `::test_resume_candidat_sans_consentement_refuse`, `::test_deux_decisions_distinctes_et_lecture_resume` |
+| §3.e Séparation de `MANAGE_REFERENCES` en `manage_references_enrollment` (agent d'enrôlement) vs `manage_references_admin` (admin) | Enrôlement et administration des références étaient confondus | `security/rbac.py` | `test_rbac.py::test_chaque_case_de_la_matrice` (matrice 5×8 mise à jour) |
+
+**Tests adaptés (justifiés) :** `test_rbac.py` (matrice : colonne `MANAGE_REFERENCES`
+remplacée par les deux permissions) ; `test_authorizations.py` (accès résumé
+désormais fondé sur la provenance serveur, non sur les champs du client).
+
+Résultat Phase 1 : **157 tests sécurité passés** (139 → +18), couverture
+`security/` **96 %**, `ruff`/`bandit` propres. Baseline non dégradée.
+
+> §3.f (statuts d'identité actif/suspendu/révoqué, la révocation supprime le
+> BioHash) est implémenté avec le magasin de références du module `enrollment/`
+> (phase ultérieure), la permission admin `manage_references_admin` étant déjà en place.
 
 ---
 

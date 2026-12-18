@@ -77,7 +77,7 @@ def test_agent_ne_peut_pas_autoriser(svc):
 def test_agent_ne_peut_pas_demander_resume(svc):
     service, _ = svc
     with pytest.raises(AuthorizationError):
-        service.request_summary_access(AGENT, "CASE_1", "PAT_1", decision="candidate", reason="r")
+        service.request_summary_access(AGENT, "CASE_1", "PAT_1", reason="r")
 
 
 # --- T27 : refus sans autorisation valide (avant toute extraction) ---
@@ -153,11 +153,44 @@ def test_consommation_atomique_concurrence(tmp_path):
     assert results.count("refused") == 1
 
 
-# --- T29 : deux décisions distinctes, ambiguïté refusée ---
-def test_resume_exige_candidat_non_ambigu(svc):
+# --- T29 : deux décisions distinctes, ambiguïté / provenance refusée ---
+def test_resume_sans_resultat_de_recherche_refuse(svc):
+    """§3.d : sans résultat de recherche enregistré pour ce dossier, pas de résumé."""
     service, _ = svc
     with pytest.raises(SummaryAccessError):
-        service.request_summary_access(DOCTOR, "CASE_1", "", decision="inconclusive", reason="r")
+        service.request_summary_access(DOCTOR, "CASE_1", "PAT_1", reason="r")
+
+
+def test_resume_candidat_non_concluant_refuse(svc):
+    """§3.d : un résultat 'inconclusive' n'ouvre aucun accès résumé."""
+    service, _ = svc
+    service.record_search_result(
+        AGENT, "CASE_1", authorization_id="AUTH_x", candidate_id=None,
+        decision="inconclusive", candidate_consent=False,
+    )
+    with pytest.raises(SummaryAccessError):
+        service.request_summary_access(DOCTOR, "CASE_1", "PAT_1", reason="r")
+
+
+def test_resume_candidat_hors_dossier_refuse(svc):
+    """§3.d : le serveur ne fait pas confiance au candidate_id du client."""
+    service, _ = svc
+    service.record_search_result(
+        AGENT, "CASE_1", authorization_id="AUTH_x", candidate_id="PAT_7",
+        decision="candidate", candidate_consent=True,
+    )
+    with pytest.raises(SummaryAccessError):
+        service.request_summary_access(DOCTOR, "CASE_1", "PAT_8", reason="r")
+
+
+def test_resume_candidat_sans_consentement_refuse(svc):
+    service, _ = svc
+    service.record_search_result(
+        AGENT, "CASE_1", authorization_id="AUTH_x", candidate_id="PAT_7",
+        decision="candidate", candidate_consent=False,
+    )
+    with pytest.raises(SummaryAccessError):
+        service.request_summary_access(DOCTOR, "CASE_1", "PAT_7", reason="r")
 
 
 def test_deux_decisions_distinctes_et_lecture_resume(svc):
@@ -165,8 +198,13 @@ def test_deux_decisions_distinctes_et_lecture_resume(svc):
     # Décision 1
     auth_id = service.create_search_authorization(DOCTOR, "CASE_1", "urgence")
     service.require_search_authorization("CASE_1", auth_id, AGENT)
-    # Décision 2 (distincte)
-    grant_id = service.request_summary_access(DOCTOR, "CASE_1", "PAT_7", decision="candidate", reason="corr. forte")
+    # Résultat de recherche réellement obtenu, enregistré côté serveur (provenance).
+    service.record_search_result(
+        AGENT, "CASE_1", authorization_id=auth_id, candidate_id="PAT_7",
+        decision="candidate", candidate_consent=True,
+    )
+    # Décision 2 (distincte) : le candidat provient de CE dossier.
+    grant_id = service.request_summary_access(DOCTOR, "CASE_1", "PAT_7", reason="corr. forte")
     assert service.can_read_summary(DOCTOR, "CASE_1", "PAT_7", grant_id) is True
     # Anti-IDOR : mauvais candidat -> refus.
     with pytest.raises(SummaryAccessError):

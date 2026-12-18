@@ -38,11 +38,13 @@ class MfaVerifyRequest(BaseModel):
 class AuthorizationRequest(BaseModel):
     case_id: str = Field(min_length=1)
     medical_reason: str = Field(min_length=1)
+    agent_id: str | None = Field(default=None)  # agent des urgences désigné (§3.a)
 
 
 class SummaryAccessRequest(BaseModel):
+    # §3.d : le client ne fournit PAS la décision ; elle est dérivée côté serveur
+    # du résultat de recherche enregistré pour ce dossier.
     candidate_id: str = Field(min_length=1)
-    decision: str = Field(min_length=1)
     reason: str = Field(min_length=1)
 
 
@@ -72,13 +74,15 @@ def build_security_router(services: SecurityServices) -> APIRouter:
 
     @router.post("/emergencies/authorizations")
     def create_authorization(body: AuthorizationRequest, actor: DoctorAuthorize, _nonce: AntiReplay) -> dict:
-        authorization_id = services.authz.create_search_authorization(actor, body.case_id, body.medical_reason)
+        authorization_id = services.authz.create_search_authorization(
+            actor, body.case_id, body.medical_reason, agent_id=body.agent_id
+        )
         return {"authorization_id": authorization_id}
 
     @router.post("/emergencies/{case_id}/summary-access")
     def summary_access(case_id: str, body: SummaryAccessRequest, actor: DoctorSummary, _nonce: AntiReplay) -> dict:
         grant_id = services.authz.request_summary_access(
-            actor, case_id, body.candidate_id, decision=body.decision, reason=body.reason
+            actor, case_id, body.candidate_id, reason=body.reason
         )
         return {"grant_id": grant_id, "identity_status": "unconfirmed"}
 

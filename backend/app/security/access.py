@@ -118,6 +118,7 @@ def run_authorized_search(
     services.authz.require_search_authorization(case_id, authorization_id, agent, now=now)
     # 3. Déchiffrement transitoire des références ACTIVES uniquement.
     active_references = decrypt_active_references(services.crypto, encrypted_records)
+    active_patient_ids = {ref["patient_id"] for ref in active_references}
     # 4. Moteur biométrique E3 (injecté). Jamais atteint si l'étape 2 a refusé.
     result = engine_runner(
         active_references=active_references,
@@ -125,15 +126,26 @@ def run_authorized_search(
         gallery_id=gallery_id,
         authorization_id=authorization_id,
     )
-    # 5. Audit du résultat (sans aucune donnée biométrique).
+    candidate_id = result.get("candidate_id")
+    decision = str(result.get("decision", "inconclusive"))
+    # 5. Provenance (§3.d) : enregistrer côté serveur le résultat réellement
+    #    obtenu, pour que l'accès résumé ne puisse viser qu'un candidat de CE
+    #    dossier, consentant (présent dans la galerie active).
+    services.authz.record_search_result(
+        agent, case_id, authorization_id=authorization_id,
+        candidate_id=candidate_id, decision=decision,
+        candidate_consent=candidate_id in active_patient_ids,
+        now=now,
+    )
+    # 6. Audit du résultat (sans aucune donnée biométrique).
     services.audit.record(
         AuditAction.SEARCH_PERFORMED,
         actor=agent.staff_id,
         role=agent.role,
-        outcome=str(result.get("decision", "unknown")),
+        outcome=decision,
         reason_code=result.get("reason_code"),
         case_id=case_id,
         authorization_id=authorization_id,
-        object_ref=result.get("candidate_id"),
+        object_ref=candidate_id,
     )
     return result
