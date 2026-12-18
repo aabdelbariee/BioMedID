@@ -92,3 +92,15 @@ recherche de galerie en espace BioHash est fournie par le nouveau module
 Nouveau fichier (E1 était absent du v2.5) : **n'altère pas** E3. **10 tests,
 couverture 94 %**, `ruff`/`bandit` propres. Point de référence estimé par
 centroïde de l'avant-plan (simplification honnête documentée dans le module).
+
+### Phase 4 — base applicative + `backend/app/enrollment/` (§4.4, §3.e, §3.f)
+
+| Fichier | Rôle | Test(s) |
+|---|---|---|
+| `db/models.py`, `db/base.py` | Base **applicative** SQLAlchemy/SQLite, **séparée** de la sécurité : `patients`, `biometric_references` (**BioHash chiffré**, jamais de gabarit brut), `consents`, `medical_summaries` (fictif), `emergency_cases`, `temporary_identities` | `app/test_enrollment.py` |
+| `enrollment/service.py` | Enrôlement volontaire : **consentement explicite/révocable (opt-out)** → BioHash → chiffrement AES-256-GCM → stockage sous **pseudonyme** ; cycle de vie actif/suspendu/révoqué | `app/test_enrollment.py` (consentement, non-fuite de vecteur, séparation agent/admin, suspension/réactivation, **révocation ⇒ BioHash supprimé**) |
+
+Implémente **§3.e** (l'agent d'enrôlement crée/gère le consentement ;
+l'administrateur suspend/réactive/révoque) et **§3.f** (statuts actif/suspendu/
+révoqué ; la **révocation supprime le BioHash** : `encrypted_blob`/`nonce`/
+`key_version` mis à NULL). **11 tests, couverture 96 %**, `ruff`/`bandit` propres.
