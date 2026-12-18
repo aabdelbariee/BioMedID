@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import os
 
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, inspect
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import StaticPool
@@ -29,6 +29,18 @@ def make_engine(db_path: str | None = None) -> Engine:
 
 def init_app_db(engine: Engine) -> None:
     Base.metadata.create_all(engine)
+    # SQLite : conserver les dossiers existants sans inférer de nouveaux accords.
+    columns = {
+        "patients": {"enrolled_by": "TEXT"},
+        "medical_summaries": {"blood_group": "TEXT"},
+        "emergency_cases": {"informed_at": "REAL", "opposed_at": "REAL", "degraded_reason": "TEXT"},
+    }
+    with engine.begin() as conn:
+        for table, additions in columns.items():
+            existing = {c["name"] for c in inspect(conn).get_columns(table)}
+            for name, kind in additions.items():
+                if name not in existing:
+                    conn.exec_driver_sql(f"ALTER TABLE {table} ADD COLUMN {name} {kind}")
 
 
 def make_session_factory(engine: Engine) -> sessionmaker[Session]:

@@ -31,14 +31,6 @@ def make_biohash_projector(key: bytes, *, modality: str, input_dim: int, n_bits:
     return proj.project
 
 
-def _score(query: Vector, gallery_vec: Vector, *,
-           project_query: Projector, project_gallery: Projector, n_bits: int) -> float:
-    """Score de similarité : cosinus (brut) ou Hamming (espace BioHash)."""
-    if project_query is None or project_gallery is None:
-        return cosine(query, gallery_vec)
-    return hamming_similarity(project_query(query), project_gallery(gallery_vec), n_bits=n_bits)
-
-
 def score_queries(
     enroll: dict[str, list[Vector]],
     queries: list[tuple[str, Vector]],
@@ -53,16 +45,34 @@ def score_queries(
     ``project_query != project_gallery`` modélise la **mauvaise clé** (codes
     incomparables).
     """
-    scored: list[tuple[str, dict[str, float]]] = []
+    if (project_query is None) != (project_gallery is None):
+        raise ValueError("Fournir les deux projecteurs ou aucun")
+    gallery = {gid: [project_gallery(t) for t in ts] for gid, ts in enroll.items()} if project_gallery else enroll
+    scored = []
     for true_id, qvec in queries:
-        per_id: dict[str, float] = {}
-        for gid, templates in enroll.items():
-            per_id[gid] = max(
-                _score(qvec, t, project_query=project_query, project_gallery=project_gallery, n_bits=n_bits)
-                for t in templates
-            )
-        scored.append((true_id, per_id))
+        if project_query:
+            query = project_query(qvec)
+            scores = {gid: max(hamming_similarity(query, t, n_bits=n_bits) for t in ts)
+                      for gid, ts in gallery.items()}
+        else:
+            scores = {gid: max(cosine(qvec, t) for t in ts) for gid, ts in gallery.items()}
+        scored.append((true_id, scores))
     return scored
+
+
+def pair_probes(faces, fingers):
+    """Apparie les k-ièmes captures valides de chaque identité chimérique."""
+    from collections import defaultdict, deque
+
+    queues = defaultdict(deque)
+    for subject, scores in fingers:
+        queues[subject].append(scores)
+    left, right = [], []
+    for subject, scores in faces:
+        if queues[subject]:
+            left.append((subject, scores))
+            right.append((subject, queues[subject].popleft()))
+    return left, right
 
 
 def genuine_impostor_rank1(scored: list[tuple[str, dict[str, float]]]):
@@ -82,8 +92,8 @@ def genuine_impostor_rank1(scored: list[tuple[str, dict[str, float]]]):
             else:
                 impostor.append(score)
         if true_id in per_id:  # requête d'un sujet enrôlé : évaluer le rang-1
-            best = max(per_id, key=per_id.get)
-            rank1_hits.append(best == true_id)
+            others = (score for gid, score in per_id.items() if gid != true_id)
+            rank1_hits.append(per_id[true_id] > max(others, default=-np.inf))
     return np.array(genuine), np.array(impostor), rank1_hits
 
 

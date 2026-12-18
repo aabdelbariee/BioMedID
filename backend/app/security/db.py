@@ -33,10 +33,12 @@ def connect(db_path: str) -> sqlite3.Connection:
 # version antérieure, ``CREATE TABLE IF NOT EXISTS`` ne les ajoute pas. On les
 # ajoute donc de façon **idempotente** (ADD COLUMN sur colonnes nullables).
 _ADDED_COLUMNS: dict[str, dict[str, str]] = {
+    "summary_access_grants": {"authorization_id": "TEXT"},
     "search_authorizations": {
         "agent_id": "TEXT",
         "hospital_id": "TEXT",
         "purpose": "TEXT",
+        "attested_at": "REAL",
     },
 }
 

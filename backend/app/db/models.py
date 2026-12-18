@@ -34,6 +34,7 @@ class Patient(Base):
     status: Mapped[str] = mapped_column(String, nullable=False, default=ACTIVE)  # active|suspended|revoked
     created_at: Mapped[float] = mapped_column(Float, nullable=False, default=time.time)
 
+    enrolled_by: Mapped[str | None] = mapped_column(String)
     references: Mapped[list[BiometricReference]] = relationship(back_populates="patient")
     consents: Mapped[list[Consent]] = relationship(back_populates="patient")
 
@@ -83,6 +84,7 @@ class MedicalSummary(Base):
     patient_id: Mapped[str] = mapped_column(ForeignKey("patients.patient_id"), primary_key=True)
     allergies: Mapped[str] = mapped_column(Text, nullable=False, default="")
     treatments: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    blood_group: Mapped[str | None] = mapped_column(String)
     vital_alerts: Mapped[str] = mapped_column(Text, nullable=False, default="")
 
 
@@ -93,6 +95,9 @@ class EmergencyCase(Base):
 
     case_id: Mapped[str] = mapped_column(String, primary_key=True)
     hospital_id: Mapped[str] = mapped_column(String, nullable=False, default="HOP_DEMO")
+    informed_at: Mapped[float | None] = mapped_column(Float)
+    opposed_at: Mapped[float | None] = mapped_column(Float)
+    degraded_reason: Mapped[str | None] = mapped_column(String)
     opened_by: Mapped[str] = mapped_column(String, nullable=False)
     status: Mapped[str] = mapped_column(String, nullable=False, default="open")
     # Résultat 1:N : candidat non confirmé | non concluant | désaccord | ambigu.

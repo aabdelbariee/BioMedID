@@ -5,10 +5,9 @@ Ce dossier reçoit les sorties de `evaluation/run_usecase_eval.py` :
 
 ## État actuel : **à mesurer**
 
-`usecase_metrics.csv` présent est pour l'instant un **scaffold honnête** : toutes
-les métriques valent **« à mesurer »**. Raison : dans l'environnement de
-développement, **ni `torch`/`facenet-pytorch` (extraction visage) ni FVC2002**
-ne sont disponibles. Aucune valeur n'est inventée (cahier des charges §5, §7).
+Le CSV fourni reste à mesurer. Le moteur visage a été vérifié sur une image
+fictive. Le manifeste associé aux deux jeux de données n’est pas disponible.
+Vérifier les conditions d’utilisation des deux jeux avant toute collecte.
 
 Pour produire les **vrais** chiffres :
 
@@ -25,11 +24,26 @@ Pour chaque **modalité** (visage seul, empreinte seule, fusion) :
 |---|---|---|
 | off | — | référence (cosinus sur features brutes) |
 | on | `legit` | clé hôpital légitime (galerie et requête même clé) |
-| on | `wrong_key` | requête avec une **autre** clé → codes incomparables, reconnaissance effondrée |
-| on | `compromised_key` | attaquant disposant de la clé → démontre que la clé **est** la protection |
+| on | `wrong_key` | requêtes projetées avec une autre clé, galerie inchangée |
+| on | `compromised_key` | mêmes entrées et clé que le scénario légitime, mêmes scores attendus. Ce témoin ne simule aucune attaque. |
 
 Métriques par ligne : **FAR**, **FRR**, **EER**, **rang-1**, **taux de rejet
 qualité**, avec **graine** et **taille de galerie**.
+
+Les deux premières captures valides par identité servent à l’enrôlement. Les
+suivantes servent aux requêtes. Pour la fusion, on apparie dans l’ordre les
+captures disponibles du même sujet chimérique et on utilise l’intersection des
+galeries. Les tailles sont propres à chaque expérience. Le rejet qualité fusionné
+est le ratio des captures rejetées au total des captures des deux modalités.
+Les ex æquo ne comptent pas comme une première place correcte.
+
+Pour chaque modalité BioHash isolée, `degraded_correct` donne la proportion de
+requêtes avec le bon candidat et `degraded_inconclusive` la proportion sans
+candidat, en appliquant le seuil et la marge du parcours dégradé. Le rang 1
+reste une mesure de classement avant seuil. Les FAR et FRR sont calculés sur les
+paires au point du balayage le plus proche de l’égalité. La fusion de référence
+est une moyenne de scores. Les décisions de désaccord et d’ambiguïté de l’API
+font l’objet de tests distincts.
 
 ## Lecture honnête (§7.4)
 

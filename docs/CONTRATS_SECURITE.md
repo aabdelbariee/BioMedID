@@ -39,7 +39,8 @@ from backend.app.security.deps import install_exception_handlers
 
 app = FastAPI()
 install_exception_handlers(app)                  # SecurityError -> {schema_version, error:{code,message}}
-app.include_router(build_security_router(services))
+# emergency est le service EmergencyService du même AppContext.
+app.include_router(build_security_router(services, emergency, hospital_id=biohash.hospital_id))
 ```
 
 ## 2. Chiffrement des gabarits (SEC-04) — pour l'enrôlement
@@ -116,6 +117,12 @@ def create(body: AuthorizationRequest,
 
 ## 5. Autorisation médicale (SEC-13) et accès résumé (SEC-14)
 
+L’API intégrée exige un cas ouvert, l’agent actif qui l’a ouvert, un motif,
+`identity_unknown=true`, `care_necessary=true` et un nouveau `code` TOTP du médecin.
+Elle enregistre l’instant des deux attestations. Le service d’urgence refuse les
+autorisations historiques sans ces preuves. Pour les routes et les limites
+de conservation, consulter le [bilan de la branche](BILAN_1HOPITAL.md).
+
 > **Portage (§3 du CHANGELOG_USECASE).** L'autorisation est désormais **liée** au
 > dossier + **agent désigné** + **hôpital** + **finalité**, **expire à 10 min**,
 > et sa consommation est **séparée** de sa vérification (une mauvaise qualité ne
@@ -125,7 +132,7 @@ def create(body: AuthorizationRequest,
 
 | Méthode | Signature | Renvoie |
 |---|---|---|
-| `authz.create_search_authorization` | `(doctor: Actor, case_id, medical_reason, *, agent_id=None, hospital_id=None, purpose=…, pending=False, ttl=None, now=None)` | `authorization_id` (refuse si `agent_id == doctor.staff_id`) |
+| `authz.create_search_authorization` | `(doctor: Actor, case_id, medical_reason, *, agent_id=None, hospital_id=None, purpose=…, pending=False, attested=False, ttl=None, now=None)` | `authorization_id` (refuse si `agent_id == doctor.staff_id`) |
 | `authz.verify_search_authorization` | `(case_id, authorization_id, agent: Actor, *, now=None)` | `Row` — **lecture seule, ne consomme pas** (contrôle qualité possible après) |
 | `authz.consume_search_authorization` | `(case_id, authorization_id, agent: Actor, *, now=None)` | `Row` — **consommation atomique** (usage unique) |
 | `authz.require_search_authorization` | `(case_id, authorization_id, agent: Actor, *, now=None)` | compat : verify **puis** consume |
@@ -218,7 +225,9 @@ Corps de réponse : `{"schema_version": "1.0", "error": {"code": ..., "message":
 - Chiffrer **séparément** les gabarits visage et empreinte (modalités distinctes).
 - Ne jamais stocker d'image brute ni de gabarit en clair ; ne jamais journaliser
   de biométrie, clé, secret ou donnée médicale.
-- Toujours appeler `require_search_authorization` **avant** le moteur.
+- Dans l’API hôpital, appeler `check_capture` avant extraction. Après la qualité,
+  revérifier le cas puis appeler `consume_search_authorization` avant la comparaison.
+  Le raccourci historique `require_search_authorization` consomme immédiatement.
 - Le frontend ne reçoit ni gabarit, ni photo, ni galerie complète ; un candidat
   reste `unconfirmed`.
 

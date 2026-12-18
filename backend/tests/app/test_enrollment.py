@@ -32,7 +32,8 @@ from backend.app.security.rbac import Role
 AGENT = Actor(staff_id="STF_enr", role=Role.ENROLLMENT_AGENT, mfa_satisfied=True, hospital_id="HOP_CASA")
 ADMIN = Actor(staff_id="STF_adm", role=Role.ADMIN, mfa_satisfied=True, hospital_id="HOP_CASA")
 DOCTOR = Actor(staff_id="STF_doc", role=Role.DOCTOR, mfa_satisfied=True, hospital_id="HOP_CASA")
-CONSENT = ConsentInput(granted=True, notice_version="v1")
+CONSENT = ConsentInput(granted=True, notice_version="v1", emergency=True, summary=True,
+                       informed=True, identity_checked=True)
 
 
 def _vec(dim, seed):
@@ -167,3 +168,30 @@ def test_active_references_exclut_suspendu(svc):
     assert len(service.active_references("HOP_CASA", "face")) == 1
     service.suspend_reference(ADMIN, res.patient_id)
     assert service.active_references("HOP_CASA", "face") == []
+
+
+def test_rotation_exclut_les_anciens_codes_et_leurs_resumes(svc):
+    service, sf = svc
+    old = _enroll(service)
+    new_key = BioHashSettings.from_key(b"B" * 32, hospital_id=AGENT.hospital_id)
+    rotated = EnrollmentService(sf, new_key, service._crypto, service._audit)
+    assert not rotated.active_references(AGENT.hospital_id, "face")
+    with sf() as session:
+        assert not rotated.eligible(session, AGENT.hospital_id, old.patient_id, summary=True)
+    new = _enroll(rotated)
+    assert [r["patient_id"] for r in rotated.active_references(AGENT.hospital_id, "face")] == [new.patient_id]
+
+
+def test_pas_de_conservation_des_alertes_sans_accord(svc):
+    from dataclasses import replace
+
+    from backend.app.db.models import MedicalSummary
+
+    service, sf = svc
+    res = service.enroll_patient(AGENT, captures={"face": _vec(512, 1)},
+                                 consent=replace(CONSENT, summary=False),
+                                 medical_summary=SummaryInput(blood_group="O+"))
+    with sf() as session:
+        assert session.get(MedicalSummary, res.patient_id) is None
+        assert service.eligible(session, AGENT.hospital_id, res.patient_id)
+        assert not service.eligible(session, AGENT.hospital_id, res.patient_id, summary=True)

@@ -42,6 +42,7 @@ from backend.app.security.models import Actor, AuthorizationStatus
 from backend.app.security.rbac import Permission, require_permission
 
 DEFAULT_PURPOSE = "emergency_1n"
+RESULT_TTL_SECONDS = 24 * 60 * 60  # Durée proposée pour un exercice local.
 
 
 class SummaryAccessError(AuthorizationError):
@@ -68,7 +69,7 @@ class AuthorizationService:
     def create_search_authorization(
         self, doctor: Actor, case_id: str, medical_reason: str,
         *, agent_id: str | None = None, hospital_id: str | None = None,
-        purpose: str = DEFAULT_PURPOSE, pending: bool = False,
+        purpose: str = DEFAULT_PURPOSE, pending: bool = False, attested: bool = False,
         ttl: int | None = None, now: float | None = None,
     ) -> str:
         """Le médecin autorise AVANT toute recherche une recherche 1:N liée à un
@@ -91,15 +92,17 @@ class AuthorizationService:
         hospital_id = hospital_id if hospital_id is not None else doctor.hospital_id
         now = time.time() if now is None else now
         ttl = self._settings.authorization_ttl_seconds if ttl is None else ttl
+        if attested:
+            ttl = min(600, ttl)
         status = AuthorizationStatus.PENDING.value if pending else AuthorizationStatus.ACTIVE.value
         authorization_id = "AUTH_" + uuid.uuid4().hex
         self._conn.execute(
             "INSERT INTO search_authorizations "
             "(authorization_id, case_id, doctor_id, agent_id, hospital_id, purpose, "
-            " medical_reason, issued_at, expires_at, status) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            " medical_reason, issued_at, expires_at, status, attested_at) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (authorization_id, case_id, doctor.staff_id, agent_id, hospital_id, purpose,
-             medical_reason, now, now + ttl, status),
+             medical_reason, now, now + ttl, status, now if attested else None),
         )
         self._conn.commit()
         self._audit.record(
@@ -304,6 +307,13 @@ class AuthorizationService:
     # ------------------------------------------------------------------
     # Décision 2 : accès au résumé médical (médecin) — provenance vérifiée
     # ------------------------------------------------------------------
+    def result_available(self, case_id: str, *, now: float | None = None) -> bool:
+        now = time.time() if now is None else now
+        return self._conn.execute(
+            "SELECT 1 FROM authorized_search_results WHERE case_id=? AND recorded_at>?",
+            (case_id, now - RESULT_TTL_SECONDS),
+        ).fetchone() is not None
+
     def request_summary_access(
         self, doctor: Actor, case_id: str, candidate_id: str, *, reason: str,
         ttl: int | None = None, now: float | None = None,
@@ -333,6 +343,8 @@ class AuthorizationService:
         # Provenance : un résultat de recherche de CE dossier doit exister.
         if result is None:
             _refuse("NO_SEARCH_RESULT")
+        if result["recorded_at"] <= now - RESULT_TTL_SECONDS:
+            _refuse("SEARCH_RESULT_EXPIRED")
         # Décision serveur, jamais le client : doit être 'candidate' non ambigu.
         if result["decision"] != "candidate" or not result["candidate_id"]:
             _refuse("NO_UNAMBIGUOUS_CANDIDATE")
@@ -347,9 +359,9 @@ class AuthorizationService:
         grant_id = "GRANT_" + uuid.uuid4().hex
         self._conn.execute(
             "INSERT INTO summary_access_grants "
-            "(grant_id, case_id, candidate_id, doctor_id, reason, granted_at, expires_at) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?)",
-            (grant_id, case_id, result["candidate_id"], doctor.staff_id, reason, now, now + ttl),
+            "(grant_id, case_id, candidate_id, doctor_id, reason, granted_at, expires_at, authorization_id) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            (grant_id, case_id, result["candidate_id"], doctor.staff_id, reason, now, now + ttl, result["authorization_id"]),
         )
         self._conn.commit()
         self._audit.record(
@@ -363,9 +375,13 @@ class AuthorizationService:
     ) -> bool:
         """Vérifie le grant (anti-IDOR : lié à case_id + candidate_id + médecin)."""
         require_permission(actor.role, Permission.ACCESS_MEDICAL_SUMMARY)
+        _require_mfa(actor)
         now = time.time() if now is None else now
         row = self._conn.execute(
-            "SELECT * FROM summary_access_grants WHERE grant_id = ?", (grant_id,)
+            "SELECT g.* FROM summary_access_grants g JOIN authorized_search_results r "
+            "ON g.case_id = r.case_id AND g.authorization_id = r.authorization_id "
+            "AND g.candidate_id = r.candidate_id WHERE g.grant_id = ? AND r.decision = 'candidate' "
+            "AND r.candidate_consent = 1 AND r.recorded_at > ?", (grant_id, now - RESULT_TTL_SECONDS)
         ).fetchone()
         if (
             row is None

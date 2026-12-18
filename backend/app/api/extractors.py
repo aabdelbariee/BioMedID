@@ -40,18 +40,22 @@ class BiometricExtractors:
                 from backend.app.biometrics.face import (
                     FaceEngine,  # import torch paresseux
                 )
+                self._face_engine = FaceEngine()
             except Exception as exc:
                 raise FaceEngineUnavailable(
                     "Moteur visage indisponible (torch/facenet non installés)"
                 ) from exc
-            self._face_engine = FaceEngine()
 
     def extract_face(self, image_bytes: bytes, mime_type: str) -> np.ndarray:
         if self._face_extractor is not None:
             return np.asarray(self._face_extractor(image_bytes, mime_type), dtype=np.float32)
         self._ensure_face_engine()
-        template = self._face_engine.extract_template(image_bytes, mime_type)
-        from backend.app.biometrics.face import deserialize_template
+        from backend.app.biometrics.face import FaceError, deserialize_template
+        from backend.app.security.errors import InputValidationError
+        try:
+            template = self._face_engine.extract_template(image_bytes, mime_type)
+        except FaceError as exc:
+            raise InputValidationError("Visage inexploitable. Reprenez la capture.") from exc
         return deserialize_template(template.template_bytes).numpy().astype(np.float32)
 
     def extract_fingerprint(self, image_bytes: bytes, mime_type: str) -> np.ndarray:

@@ -32,7 +32,8 @@ from backend.app.security.rbac import Role
 ENR = Actor(staff_id="STF_enr", role=Role.ENROLLMENT_AGENT, mfa_satisfied=True, hospital_id="HOP_CASA")
 AGENT = Actor(staff_id="STF_ag", role=Role.EMERGENCY_AGENT, mfa_satisfied=True, hospital_id="HOP_CASA")
 DOCTOR = Actor(staff_id="STF_doc", role=Role.DOCTOR, mfa_satisfied=True, hospital_id="HOP_CASA")
-CONSENT = ConsentInput(granted=True, notice_version="v1")
+CONSENT = ConsentInput(granted=True, notice_version="v1", emergency=True, summary=True,
+                       informed=True, identity_checked=True)
 
 
 def _vec(dim, seed):
@@ -65,8 +66,9 @@ class Ctx:
         return res.patient_id
 
     def authorize(self, case_id, *, now):
+        self.emergency.open_case(AGENT, case_id)
         return self.services.authz.create_search_authorization(
-            DOCTOR, case_id, "urgence vitale", agent_id="STF_ag", hospital_id="HOP_CASA", now=now)
+            DOCTOR, case_id, "urgence vitale", agent_id="STF_ag", attested=True, hospital_id="HOP_CASA", now=now)
 
 
 @pytest.fixture()
@@ -139,7 +141,7 @@ def test_mode_degrade_une_modalite(ctx):
     auth = ctx.authorize("CASE_DEG", now=now)
     res = ctx.emergency.run_emergency_search(
         AGENT, case_id="CASE_DEG", authorization_id=auth,
-        query_captures={"face": ctx.vectors[pid]["face"]}, nonce="ndeg", timestamp=now, now=now)
+        query_captures={"face": ctx.vectors[pid]["face"]}, degraded_reason="Empreinte indisponible", nonce="ndeg", timestamp=now, now=now)
     assert res.mode == "degraded"
     assert res.used_modalities == ["face"]
     assert res.candidate_id == pid
@@ -180,3 +182,74 @@ def test_identite_temporaire_manuelle(ctx):
     ctx.emergency.open_case(AGENT, "CASE_M")
     temp_id = ctx.emergency.set_manual_identity(DOCTOR, "CASE_M", label="Inconnu n°7", notes="brun, 1m80")
     assert temp_id.startswith("TMP_")
+
+
+def test_pas_de_recherche_sans_accord_specifique(ctx):
+    from dataclasses import replace
+    ctx.enroll_service.enroll_patient(ENR, captures={"face": _vec(512, 7)},
+                                      consent=replace(CONSENT, emergency=False))
+    assert not ctx.enroll_service.active_references(AGENT.hospital_id, "face")
+
+
+@pytest.mark.parametrize("action", ["retrait", "opposition", "sans_accord", "nouveau_resultat"])
+def test_reverifier_avant_lecture(ctx, action):
+    from dataclasses import replace
+
+    from backend.app.security.authorizations import SummaryAccessError
+
+    now = time.time()
+    case = "CAS_33"
+    pid = ctx.enroll_service.enroll_patient(
+        ENR, captures={"face": _vec(512, 33)},
+        consent=replace(CONSENT, summary=action != "sans_accord")).patient_id
+    auth = ctx.authorize(case, now=now)
+    query = {"case_id": case, "query_captures": {"face": _vec(512, 33)},
+                 "degraded_reason": "Simulation", "timestamp": now, "now": now}
+    result = ctx.emergency.run_emergency_search(AGENT, authorization_id=auth, nonce="one", **query)
+    assert result.candidate_id == pid
+    if action == "sans_accord":
+        with pytest.raises(SummaryAccessError):
+            ctx.services.authz.request_summary_access(DOCTOR, case, pid, reason="test")
+        return
+    grant = ctx.services.authz.request_summary_access(DOCTOR, case, pid, reason="test")
+    if action == "retrait":
+        ctx.enroll_service.revoke_consent(ENR, pid)
+    elif action == "opposition":
+        ctx.emergency.record_followup(DOCTOR, case, opposed=True)
+    else:
+        new = ctx.services.authz.create_search_authorization(
+            DOCTOR, case, "test", agent_id=AGENT.staff_id, attested=True)
+        ctx.emergency.run_emergency_search(AGENT, authorization_id=new, nonce="two", **query)
+    with pytest.raises(SummaryAccessError):
+        ctx.emergency.read_summary(DOCTOR, case, pid, grant)
+
+
+def test_meilleur_visage_hors_intersection_ne_donne_pas_de_faux_candidat(ctx):
+    decision, patient, reason, *_ = ctx.emergency._decide({
+        "face": {"A": 0.98, "B": 0.91}, "fingerprint": {"B": 0.99},
+    })
+    assert (decision, patient, reason) == ("inconclusive", None, "MODALITY_DISAGREEMENT")
+
+
+def test_expiration_du_resultat_et_du_droit_de_lecture(ctx, monkeypatch):
+    from backend.app.security.authorizations import (
+        RESULT_TTL_SECONDS,
+        SummaryAccessError,
+    )
+
+    started = time.time()
+    pid = ctx.enroll(16)
+    auth = ctx.authorize("C16", now=started)
+    ctx.emergency.run_emergency_search(AGENT, case_id="C16", authorization_id=auth,
+                                       query_captures=ctx.vectors[pid], nonce="x16",
+                                       timestamp=started, now=started)
+    expiry = started + RESULT_TTL_SECONDS
+    grant = ctx.services.authz.request_summary_access(DOCTOR, "C16", pid, reason="test", now=expiry-1)
+    monkeypatch.setattr(time, "time", lambda: expiry)
+    assert ctx.emergency.get_case(DOCTOR, "C16").candidate_id is None
+    with pytest.raises(SummaryAccessError):
+        ctx.emergency.read_summary(DOCTOR, "C16", pid, grant)
+    with pytest.raises(SummaryAccessError):
+        ctx.services.authz.request_summary_access(DOCTOR, "C16", pid, reason="test")
+    ctx.emergency.record_followup(DOCTOR, "C16", opposed=True)
+    assert ctx.emergency.get_case(AGENT, "C16").status == "opposed"

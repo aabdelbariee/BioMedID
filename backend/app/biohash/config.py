@@ -12,15 +12,21 @@ plusieurs clés.
 from __future__ import annotations
 
 import base64
+import hmac
 import os
 import pathlib
 from dataclasses import dataclass
 
-from backend.app.biohash.core import DEFAULT_N_BITS, FACE_INPUT_DIM, BioHashProjector
+from backend.app.biohash.core import (
+    BIOHASH_VERSION,
+    DEFAULT_N_BITS,
+    FACE_INPUT_DIM,
+    BioHashProjector,
+)
 from backend.app.security.errors import ServiceUnavailableError
 
 ENV_VAR = "BIOHASH_HOSPITAL_KEY"
-SECRET_FILENAME = "biohash_hospital.key"  # nosec B105 - nom de fichier, pas un secret
+SECRET_FILENAME = "biohash_hospital.key"  # nosec B105
 MIN_KEY_BYTES = 32
 
 
@@ -67,6 +73,7 @@ class BioHashSettings:
     n_bits: int
     face: BioHashProjector
     fingerprint: BioHashProjector
+    engine_version: str
 
     @classmethod
     def from_key(
@@ -76,6 +83,8 @@ class BioHashSettings:
         return cls(
             hospital_id=hospital_id,
             n_bits=n_bits,
+            # Identifiant de version non secret lié à la clé de projection.
+            engine_version=BIOHASH_VERSION + "-" + hmac.digest(key, b"BioMed-ID/projection-version", "sha256")[:16].hex(),
             face=BioHashProjector.from_key(key, modality="face", input_dim=FACE_INPUT_DIM, n_bits=n_bits),
             fingerprint=BioHashProjector.from_key(
                 key, modality="fingerprint", input_dim=fingerprint_dim, n_bits=n_bits

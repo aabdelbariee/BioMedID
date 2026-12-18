@@ -92,3 +92,38 @@ def test_fusion_combine_les_modalites():
     fused = fuse_scored(sf, sg, face_weight=0.5)
     _g, _i, hits = genuine_impostor_rank1(fused)
     assert rank1_rate(hits) == 1.0
+
+
+def test_protocole_complet_sur_vecteurs_synthetiques(tmp_path, monkeypatch):
+    import csv
+
+    from evaluation import run_usecase_eval as runner
+
+    rng = np.random.default_rng(43)
+    data = {}
+    for name, dim, subjects in [("face", 512, "ABCD"), ("fingerprint", 640, "CBA")]:
+        enroll = {subject: [rng.normal(size=dim)] for subject in subjects}
+        probes = [(subject, enroll[subject][0]) for subject in subjects]
+        if name == "face":
+            probes.append(("B", rng.normal(size=dim)))
+        data[name] = {"enroll": enroll, "queries": probes, "quality": (1, 10)}
+    manifest = tmp_path / "manifest.json"
+    manifest.write_text('{"identities": [{}]}')
+    monkeypatch.setattr(runner, "_MANIFEST", manifest)
+    monkeypatch.setattr(runner, "_RESULTS", tmp_path)
+    monkeypatch.setattr(runner, "_extract_features", lambda _: data)
+    monkeypatch.setattr(runner, "_maybe_plot", lambda _: None)
+    assert runner._run(42, 128) == 0
+    output = tmp_path / "usecase_metrics.csv"
+    with output.open() as stream:
+        rows = list(csv.DictReader(stream))
+    assert len(rows) == 12
+    assert all(row["gallery_size"] == ("4" if row["modality"] == "face" else "3") for row in rows)
+    assert all(row["rank1"] == "1.0" for row in rows
+               if row["modality"] == "fusion" and row["key_scenario"] != "wrong_key")
+    fingerprint = next(r for r in rows if r["experiment"] == "fingerprint_on_legit")
+    assert (fingerprint["degraded_correct"], fingerprint["degraded_inconclusive"]) == ("1.0", "0.0")
+    previous = output.read_bytes()
+    manifest.unlink()
+    assert runner._run(42, 128) == 2
+    assert output.read_bytes() == previous

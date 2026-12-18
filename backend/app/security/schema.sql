@@ -25,6 +25,7 @@ CREATE TABLE IF NOT EXISTS search_authorizations (
     agent_id         TEXT,                              -- agent des urgences désigné (NULL = non restreint)
     hospital_id      TEXT,                              -- hôpital de l'autorisation (NULL = non restreint)
     purpose          TEXT,                              -- finalité (ex. 'emergency_1n')
+    attested_at      REAL,                              -- deux attestations et nouveau TOTP
     medical_reason   TEXT NOT NULL,
     issued_at        REAL NOT NULL,
     expires_at       REAL NOT NULL,
@@ -48,6 +49,7 @@ CREATE TABLE IF NOT EXISTS authorized_search_results (
 -- Accès exceptionnel au résumé médical fictif (seconde décision du médecin).
 CREATE TABLE IF NOT EXISTS summary_access_grants (
     grant_id     TEXT PRIMARY KEY,
+    authorization_id TEXT,
     case_id      TEXT NOT NULL,
     candidate_id TEXT NOT NULL,
     doctor_id    TEXT NOT NULL,

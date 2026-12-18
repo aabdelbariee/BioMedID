@@ -31,7 +31,7 @@ _MANIFEST = _ROOT / "data" / "chimeric_manifest.json"
 CSV_COLUMNS = [
     "experiment", "modality", "biohash", "key_scenario",
     "gallery_size", "seed", "n_bits", "EER", "rank1",
-    "FAR_at_eer", "FRR_at_eer", "quality_reject_rate",
+    "FAR_at_eer", "FRR_at_eer", "quality_reject_rate", "degraded_correct", "degraded_inconclusive",
 ]
 
 
@@ -39,6 +39,9 @@ def _write_todo_scaffold(reason: str, seed: int, n_bits: int) -> None:
     """Écrit un CSV « à mesurer » (honnête) listant chaque expérience prévue."""
     _RESULTS.mkdir(parents=True, exist_ok=True)
     out = _RESULTS / "usecase_metrics.csv"
+    if out.exists():
+        print(f"[à mesurer] {reason} CSV existant conservé.")
+        return
     rows = []
     for modality in ("face", "fingerprint", "fusion"):
         for biohash in ("off", "on"):
@@ -49,7 +52,8 @@ def _write_todo_scaffold(reason: str, seed: int, n_bits: int) -> None:
                     "biohash": biohash, "key_scenario": scenario, "gallery_size": "à mesurer",
                     "seed": seed, "n_bits": n_bits, "EER": "à mesurer", "rank1": "à mesurer",
                     "FAR_at_eer": "à mesurer", "FRR_at_eer": "à mesurer",
-                    "quality_reject_rate": "à mesurer",
+                    "quality_reject_rate": "à mesurer", "degraded_correct": "à mesurer",
+                    "degraded_inconclusive": "à mesurer",
                 })
     with out.open("w", newline="", encoding="utf-8") as f:
         writer = csv.DictWriter(f, fieldnames=CSV_COLUMNS)
@@ -71,7 +75,7 @@ def _extract_features(manifest: dict):
     from sklearn.datasets import fetch_lfw_people
 
     # Visage : nécessite torch + facenet.
-    from backend.app.biometrics.face import FaceEngine
+    from backend.app.biometrics.face import FaceEngine, FaceError, deserialize_template
     from backend.app.biometrics.fingerprint import (
         FingerprintError,
         deserialize_fingercode,
@@ -82,7 +86,7 @@ def _extract_features(manifest: dict):
     # Réutilise le même min_faces que prepare_data : sinon les face_image_indices
     # du manifeste pointeraient vers un LFW de taille/ordre différents.
     min_faces = int(manifest.get("min_faces", 3))
-    lfw = fetch_lfw_people(min_faces_per_person=min_faces, resize=0.5)
+    lfw = fetch_lfw_people(min_faces_per_person=min_faces, resize=1.0, download_if_missing=False)
 
     face = {"enroll": {}, "queries": [], "quality": [0, 0]}
     finger = {"enroll": {}, "queries": [], "quality": [0, 0]}
@@ -100,9 +104,8 @@ def _extract_features(manifest: dict):
             face["quality"][1] += 1
             try:
                 t = engine.extract_template(buf.getvalue(), "image/png")
-                from backend.app.biometrics.face import deserialize_template
                 face_tmpls.append(deserialize_template(t.template_bytes).numpy().astype("float32"))
-            except Exception:  # noqa: BLE001 - visage non détecté = rejet qualité
+            except FaceError:
                 face["quality"][0] += 1
         if len(face_tmpls) >= n_enroll + 1:
             face["enroll"][cid] = face_tmpls[:n_enroll]
@@ -115,10 +118,11 @@ def _extract_features(manifest: dict):
             finger["quality"][1] += 1
             try:
                 data = (_ROOT / path).read_bytes()
-                mime = "image/png" if path.lower().endswith(".png") else "image/bmp"
+                mime = {".tif": "image/tiff", ".tiff": "image/tiff", ".png": "image/png",
+                        ".bmp": "image/bmp"}[pathlib.Path(path).suffix.lower()]
                 t = extract_fingercode(data, mime)
                 finger_tmpls.append(deserialize_fingercode(t.template_bytes))
-            except (FingerprintError, OSError):
+            except FingerprintError:
                 finger["quality"][0] += 1
         if len(finger_tmpls) >= n_enroll + 1:
             finger["enroll"][cid] = finger_tmpls[:n_enroll]
@@ -135,6 +139,7 @@ def _run(seed: int, n_bits: int) -> int:
         fuse_scored,
         genuine_impostor_rank1,
         make_biohash_projector,
+        pair_probes,
         score_queries,
     )
     from evaluation.usecase.metrics import (
@@ -161,60 +166,74 @@ def _run(seed: int, n_bits: int) -> int:
     legit = rng_key(32)
     wrong = np.random.default_rng(seed + 1).bytes(32)
     dims = {"face": 512, "fingerprint": 640}
-    gallery_size = len(feats["face"]["enroll"]) or len(feats["fingerprint"]["enroll"])
-
     rows = []
     scored_cache = {}
 
-    def add_row(experiment, modality, biohash, scenario, genuine, impostor, hits, quality):
+    def add_row(modality, biohash, scenario, scores, quality):
+        genuine, impostor, hits = genuine_impostor_rank1(scores)
+        gallery_size = len(scores[0][1]) if scores else 0
         m = far_frr_curve(genuine, impostor) if len(genuine) and len(impostor) else None
+        experiment = f"{modality}_{biohash}_{scenario}"
+        correct = inconclusive = "n/a"
+        if modality != "fusion" and biohash == "on" and scores:
+            from backend.app.biohash.search import BioHashScore
+            from backend.app.biometrics.face_decision import decide_face
+            from backend.app.emergency.service import (
+                AMBIGUITY_MARGIN,
+                DEGRADED_THRESHOLD,
+            )
+            decisions = [
+                (subject, decide_face([BioHashScore(pid, score) for pid, score in mapping.items()],
+                                      DEGRADED_THRESHOLD, AMBIGUITY_MARGIN).candidate_id)
+                for subject, mapping in scores
+            ]
+            correct = round(sum(subject == chosen for subject, chosen in decisions) / len(decisions), 4)
+            inconclusive = round(sum(chosen is None for _, chosen in decisions) / len(decisions), 4)
         rows.append({
             "experiment": experiment, "modality": modality, "biohash": biohash,
+            "degraded_correct": correct, "degraded_inconclusive": inconclusive,
             "key_scenario": scenario, "gallery_size": gallery_size, "seed": seed, "n_bits": n_bits,
             "EER": round(m.eer, 4) if m else "à mesurer",
-            "rank1": round(rank1_rate(hits), 4),
+            "rank1": round(rank1_rate(hits), 4) if hits else "à mesurer",
             "FAR_at_eer": round(float(m.far[np.argmin(np.abs(m.far - m.frr))]), 4) if m else "à mesurer",
             "FRR_at_eer": round(float(m.frr[np.argmin(np.abs(m.far - m.frr))]), 4) if m else "à mesurer",
-            "quality_reject_rate": round(quality_reject_rate(quality[0], quality[1]), 4),
+            "quality_reject_rate": round(quality_reject_rate(*quality), 4) if quality[1] else "à mesurer",
         })
 
+    scenarios = (("off", "n/a"), ("on", "legit"), ("on", "wrong_key"), ("on", "compromised_key"))
     for modality in ("face", "fingerprint"):
         data = feats[modality]
-        if not data["enroll"]:
-            continue
-        # Sans BioHash (cosinus brut).
-        scored = score_queries(data["enroll"], data["queries"])
-        scored_cache[(modality, "off", "legit")] = scored
-        g, i, h = genuine_impostor_rank1(scored)
-        add_row(f"{modality}_off", modality, "off", "n/a", g, i, h, data["quality"])
-        # Avec BioHash, 3 scénarios de clé.
-        for scenario, qkey in (("legit", legit), ("wrong_key", wrong), ("compromised_key", legit)):
-            pg = make_biohash_projector(legit, modality=modality, input_dim=dims[modality], n_bits=n_bits)
-            pq = make_biohash_projector(qkey, modality=modality, input_dim=dims[modality], n_bits=n_bits)
-            scored = score_queries(data["enroll"], data["queries"], project_query=pq, project_gallery=pg, n_bits=n_bits)
-            scored_cache[(modality, "on", scenario)] = scored
-            g, i, h = genuine_impostor_rank1(scored)
-            add_row(f"{modality}_on_{scenario}", modality, "on", scenario, g, i, h, data["quality"])
+        project = make_biohash_projector(legit, modality=modality, input_dim=dims[modality], n_bits=n_bits)
+        wrong_project = make_biohash_projector(wrong, modality=modality, input_dim=dims[modality], n_bits=n_bits)
+        for mode, scenario in scenarios:
+            if mode == "off":
+                scores = score_queries(data["enroll"], data["queries"])
+            elif scenario == "compromised_key":
+                # Connaître la clé ne modifie pas les scores à captures identiques.
+                scores = scored_cache[modality, "on", "legit"]
+            else:
+                scores = score_queries(data["enroll"], data["queries"],
+                                       project_query=wrong_project if scenario == "wrong_key" else project,
+                                       project_gallery=project, n_bits=n_bits)
+            scored_cache[modality, mode, scenario] = scores
+            add_row(modality, mode, scenario, scores, data["quality"])
 
-    # Fusion (sur les requêtes appariées des deux modalités), BioHash légitime.
-    key = ("face", "on", "legit")
-    if key in scored_cache and ("fingerprint", "on", "legit") in scored_cache:
-        try:
-            fused = fuse_scored(scored_cache[key], scored_cache[("fingerprint", "on", "legit")], face_weight=0.5)
-            g, i, h = genuine_impostor_rank1(fused)
-            total_q = (feats["face"]["quality"][1] + feats["fingerprint"]["quality"][1])
-            total_r = (feats["face"]["quality"][0] + feats["fingerprint"]["quality"][0])
-            add_row("fusion_on_legit", "fusion", "on", "legit", g, i, h, (total_r, total_q))
-        except ValueError as exc:
-            print(f"[fusion] non appariable : {exc}", file=sys.stderr)
+    quality = tuple(a + b for a, b in zip(feats["face"]["quality"], feats["fingerprint"]["quality"], strict=True))
+    for mode, scenario in scenarios:
+        faces, fingers = pair_probes(scored_cache["face", mode, scenario],
+                                    scored_cache["fingerprint", mode, scenario])
+        add_row("fusion", mode, scenario, fuse_scored(faces, fingers), quality)
 
+    if not any(row["gallery_size"] for row in rows):
+        _write_todo_scaffold("Aucune galerie exploitable après contrôle qualité.", seed, n_bits)
+        return 2
     _RESULTS.mkdir(parents=True, exist_ok=True)
     out = _RESULTS / "usecase_metrics.csv"
     with out.open("w", newline="", encoding="utf-8") as f:
         writer = csv.DictWriter(f, fieldnames=CSV_COLUMNS)
         writer.writeheader()
         writer.writerows(rows)
-    print(f"Métriques écrites : {out} (graine={seed}, galerie={gallery_size}, n_bits={n_bits}).")
+    print(f"Métriques écrites : {out} (graine={seed}, n_bits={n_bits}).")
     _maybe_plot(rows)
     return 0
 

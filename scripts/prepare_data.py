@@ -56,7 +56,7 @@ def _load_lfw(min_faces: int):
         print(f"[LFW] scikit-learn indisponible : {exc}", file=sys.stderr)
         return None
     print("[LFW] Téléchargement/chargement LFW via scikit-learn (peut être long la 1re fois)…")
-    lfw = fetch_lfw_people(min_faces_per_person=min_faces, resize=0.5)
+    lfw = fetch_lfw_people(min_faces_per_person=min_faces, resize=1.0)
     return lfw
 
 
@@ -64,11 +64,11 @@ def build_manifest(n_faces: int, seed: int, min_faces: int) -> dict:
     import numpy as np
     rng = np.random.default_rng(seed)
 
-    lfw = _load_lfw(min_faces)
-    fingers = _list_fvc_fingers()
+    fingers = {k: v for k, v in _list_fvc_fingers().items() if len(v) >= 3}
+    lfw = _load_lfw(min_faces) if fingers else None
 
     notes: list[str] = []
-    if lfw is None:
+    if fingers and lfw is None:
         notes.append("LFW absent : installer scikit-learn et relancer (données visage réelles).")
     if not fingers:
         notes.append(
@@ -127,6 +127,9 @@ def main() -> int:
     manifest = build_manifest(args.faces, args.seed, args.min_faces)
     _DATA.mkdir(exist_ok=True)
     out = _DATA / "chimeric_manifest.json"
+    if not manifest["identities"]:
+        print("Aucune paire exploitable. Manifeste existant conservé.", *manifest["missing"], sep="\n")
+        return 2
     out.write_text(json.dumps(manifest, indent=2, ensure_ascii=False), encoding="utf-8")
 
     print(f"\nManifeste écrit : {out} (ignoré par Git)")

@@ -50,7 +50,7 @@ MAX_IMAGE_BYTES = 10 * 1024 * 1024
 MIN_FOREGROUND_RATIO = 0.15   # part minimale d'avant-plan (empreinte présente)
 MIN_DYNAMIC_STD = 0.02        # variance minimale (image non uniforme)
 
-ALLOWED_MIME_TYPES = {"image/png", "image/jpeg", "image/bmp", "image/webp"}
+ALLOWED_MIME_TYPES = {"image/png", "image/jpeg", "image/bmp", "image/webp", "image/tiff"}
 
 
 class FingerprintError(Exception):

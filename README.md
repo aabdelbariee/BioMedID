@@ -42,46 +42,53 @@ backend/app/
   db/          SQLite (SQLAlchemy) : BioHash chiffrés, jamais de brut
 ```
 
-## Installation
+## Lancer la démo sur Mac
+
+Voir le [bilan du rapport et le parcours des cinq rôles](docs/BILAN_1HOPITAL.md).
+Les documents historiques du portage restent disponibles. Les contrats actuels de
+la démo sont exposés par FastAPI dans `/docs`.
+
+Utiliser Python 3.12 et, pour le parcours complet, un environnement compatible
+avec Torch 2.2.2. Depuis la racine du dépôt, pour une première installation vierge, lancer
 
 ```bash
-python -m pip install -r requirements-e2.txt   # sécurité + API
-python -m pip install -r requirements-e1.txt   # empreinte (numpy/scipy/scikit-image)
-# Visage (optionnel) : torch + facenet-pytorch (non requis pour le parcours empreinte)
+python3.12 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements-demo.txt
+python -m scripts.demo --init
+python -m scripts.demo
 ```
 
-## Secrets (jamais dans Git)
+Pour les démarrages suivants, lancer uniquement `.venv/bin/python -m scripts.demo`.
+Ouvrir [BioMed-ID](http://127.0.0.1:8001). Le serveur reste sur la boucle locale.
+Les comptes fictifs et les secrets TOTP sont dans `secrets/demo_staff_credentials.txt`.
+Les quatre clés du projet sont dans `.env`. Garder ces fichiers privés.
+L’initialisation refuse de réécrire une base ou des clés existantes.
 
-Copier `.env.example` en `.env` et générer des secrets réels :
+L’installation réduite avec `requirements.txt` suffit pour le parcours empreinte.
+FaceNet nécessite les dépendances E3 et les poids VGGFace2. Le premier chargement
+peut télécharger les poids s’ils sont absents du cache Torch. Sur le Mac de test,
+le cache local se trouve dans `.venv/torch`. Pour réutiliser des bases existantes,
+conserver leurs clés et chemins et suivre le [guide de migration](docs/BILAN_1HOPITAL.md#reprise-des-données).
+
+## Vérification
+
+Depuis l’environnement complet, préparer le navigateur de test avec
+`python -m playwright install chromium` ou définir `BIOMED_CHROME` avec le chemin
+de son exécutable local. Exemple pour Chrome sur macOS
 
 ```bash
-python -c "import os,base64;print(base64.b64encode(os.urandom(32)).decode())"
-# APP_MASTER_KEY, AUDIT_HMAC_KEY, SESSION_SECRET, BIOHASH_HOSPITAL_KEY
+export BIOMED_CHROME="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
+export OMP_NUM_THREADS=2
+if [ -d .venv/torch ]; then export TORCH_HOME="$PWD/.venv/torch"; fi
+python -m pytest -q --cov=backend/app/security --cov=backend/app/emergency --cov=backend/app/biohash
+python -m ruff check backend/app/{security,biohash,enrollment,emergency,api,db} evaluation/{run_usecase_eval.py,usecase}
+python -m bandit -r backend/app/{security,biohash,enrollment,emergency,api,db}
 ```
 
-Comptes de démo locaux (affichés une fois, écrits dans `secrets/`, ignoré) :
-
-```bash
-python scripts/seed_demo_staff.py
-```
-
-## Lancer
-
-```bash
-# Backend + frontend (http://127.0.0.1:8000)
-python -m uvicorn backend.app.api.main:build_default_app --factory --reload
-
-# Tests (hors visage : 283 verts)
-python -m pytest backend/tests -q
-
-# Couverture ciblée (objectif >= 85 % : security/, emergency/, biohash/)
-python -m pytest backend/tests --cov=backend/app/security --cov=backend/app/emergency \
-  --cov=backend/app/biohash --cov-report=term-missing
-
-# Qualité
-python -m ruff check backend/app/{security,biohash,enrollment,emergency,api,db} evaluation
-python -m bandit -r backend/app/{security,biohash,enrollment,emergency,api}
-```
+Le test navigateur utilise une empreinte artificielle. Pour ajouter le visage,
+définir `BIOMED_SYNTHETIC_PNG` avec le chemin d’un portrait fictif de face puis
+lancer `python -m pytest -q frontend/tests`. Chaque test crée ses bases isolées.
 
 ## Données et évaluation
 
@@ -93,9 +100,7 @@ python scripts/prepare_data.py --faces 100 --seed 42        # manifeste chiméri
 python evaluation/run_usecase_eval.py --seed 42 --n-bits 256 # -> docs/results/
 ```
 
-Les métriques réelles (FAR/FRR/EER/rang-1) exigent FVC2002 + `torch` ; sinon le
-script écrit un scaffold **« à mesurer »** (aucun chiffre fabriqué). Détails :
-`docs/results/README.md`.
+Les métriques réelles exigent les deux jeux autorisés et le moteur visage. En leur absence, le script préserve les résultats existants. Voir le [protocole](docs/results/README.md).
 
 ## Honnêteté / limites
 
