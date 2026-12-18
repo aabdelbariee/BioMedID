@@ -63,4 +63,21 @@ Résultat Phase 1 : **157 tests sécurité passés** (139 → +18), couverture
 
 ## AJOUTÉ (nouveaux modules du cas d'usage)
 
-_(rempli au fil des phases)_
+### Phase 2 — `backend/app/biohash/` (§4.1)
+
+| Fichier | Rôle | Test(s) |
+|---|---|---|
+| `biohash/core.py` | Projection aléatoire (clé hôpital → matrice déterministe par modalité via HKDF) + binarisation par signe ; comparaison par similarité de Hamming dans l'espace BioHash | `test_biohash.py` (déterminisme, auto-similarité, robustesse au bruit) |
+| `biohash/config.py` | Clé BioHash chargée depuis `BIOHASH_HOSPITAL_KEY` (env) ou `secrets/biohash_hospital.key` — **jamais** en base ni en code | `test_biohash.py::test_load_key_*`, `::test_settings_from_env_*` |
+| `biohash/search.py` | Recherche 1:N **dans l'espace BioHash** (références actives uniquement), sans toucher à l'extracteur E3 | `test_biohash.py::test_recherche_*` |
+
+Propriétés prouvées par les tests : un BioHash d'une clé **n'est pas comparable**
+à celui d'une autre clé (similarité ≈ 0,5, révocabilité) ; cloisonnement
+visage/empreinte ; non-stockage du gabarit brut. **18 tests, couverture 89 %**,
+`ruff`/`bandit` propres.
+
+**Décision (documentée)** : `face.search_gallery` (E3, comparaison d'embeddings
+bruts) **n'est pas modifié** pour ne pas casser l'extracteur ni ses tests ; la
+recherche de galerie en espace BioHash est fournie par le nouveau module
+`biohash/search.py`, utilisé par le parcours urgence. L'extracteur
+`biometrics/face.py` reste la source des embeddings, projetés ensuite en BioHash.
