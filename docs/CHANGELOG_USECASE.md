@@ -125,3 +125,18 @@ couverture 97 %**, `ruff`/`bandit` propres.
 **État des tests après Phase 5** : **273 tests passés** hors visage (sécurité +
 biohash + empreinte + app + fusion). Les tests visage (`test_face*`) nécessitent
 `torch`/`facenet-pytorch`, non installés dans cet environnement (baseline inchangée).
+
+### Phase 6 — API FastAPI + frontend minimal (§4.6)
+
+| Fichier | Rôle | Test(s) |
+|---|---|---|
+| `api/main.py` | Application FastAPI : fabrique `create_app(ctx)` **injectable** (testable sans torch) ; monte la sécurité E2 + routes E4 (enrôlement, cycle de vie références, recherche urgence, résumé, identité temporaire, santé) + frontend | `app/test_api_smoke.py` |
+| `api/extractors.py` | Extraction capture→vecteur ; moteur visage **chargé paresseusement** (503 si torch absent), empreinte toujours disponible ; capture brute effacée | `app/test_api_smoke.py::test_face_sans_moteur_renvoie_503` |
+| `frontend/index.html`, `app.js`, `style.css` | Frontend minimal HTML/JS, une section par rôle (enrôlement, urgences, médecin, admin, auditeur) ; en-têtes anti-rejeu + Bearer ; n'affiche aucune biométrie | (démo) |
+
+Parcours API **de bout en bout** prouvé sans torch (empreinte seule → mode
+dégradé) : MFA → enrôlement → autorisation → recherche 1:N → **candidat non
+confirmé** → 2e décision → résumé → audit. **5 tests d'intégration API**,
+`ruff`/`bandit` propres, `frontend/app.js` valide (`node --check`).
+
+**État des tests après Phase 6** : **278 tests passés** hors visage.
