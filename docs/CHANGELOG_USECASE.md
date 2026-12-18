@@ -160,3 +160,17 @@ les métriques réelles restent **« à mesurer »** (aucun chiffre fabriqué). 
 fusion combine les modalités). `ruff`/`bandit` propres.
 
 **État des tests après Phase 7** : **283 tests passés** hors visage.
+
+### Phase 8 — Rapport + mise à jour de la documentation (§6)
+
+| Fichier | Rôle |
+|---|---|
+| `docs/rapport.md` | **Rapport complet** (français) : résumé, contexte, périmètre (pourquoi 1:N, hôpital unique), acteurs, cas d'usage en 2 phases + exemple fil rouge + table d'échecs, biométrie vs alternatives, architecture/BioHash/fusion, données + conformité Maroc (loi 09-08, CNDP, AIPD, tableau à valider), sécurité (STRIDE mis à jour), évaluation (réel = « à mesurer »), limites honnêtes, perspectives, conclusion, glossaire, sources |
+| `docs/make_pdf.py` + `docs/rapport.pdf` | Convertisseur Markdown→PDF (fpdf2, police Unicode) et **PDF généré** |
+| `requirements-docs.txt` | `fpdf2` (génération du PDF) |
+| `README.md` | Réécrit pour le cas d'usage : parcours, architecture, **comment lancer** (backend, front, tests, couverture, évaluation), limites |
+| `docs/SECURITE_E2.md` | Matrice RBAC (références scindées), STRIDE enrichi (linkabilité BioHash, autorisation liée/10 min/atomique, provenance du résumé), politique de clés (`BIOHASH_HOSPITAL_KEY`) |
+| `docs/CONTRATS_SECURITE.md` | Signatures d'autorisation mises à jour (verify/consume séparés, provenance du résumé), §11 sur les modules BioHash/enrôlement/urgence |
+
+**État des tests après Phase 8** : inchangé (**283** hors visage ; documentation
+uniquement). PDF rendu et vérifié (accents, tableaux, semi-graphiques corrects).

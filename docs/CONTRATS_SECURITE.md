@@ -11,6 +11,13 @@ références chiffrées.
 > `identity_status = "unconfirmed"`. E2 ne modifie jamais `fusion/` ni
 > `biometrics/`.
 
+> **Portage (cas d'usage « un seul hôpital, 1:N, BioHash »).** Les routes métier
+> E4 sont désormais **implémentées** dans le dépôt : `backend/app/api/` (FastAPI),
+> `enrollment/`, `emergency/`, `biohash/` (voir §11). Les gabarits ne sont plus
+> stockés bruts **ni chiffrés tels quels** : on stocke un **BioHash** (projection
+> clé hôpital) **puis** chiffré AES-256-GCM. Détails et tests :
+> `docs/CHANGELOG_USECASE.md`.
+
 ## 1. Câblage initial
 
 ```python
@@ -109,19 +116,31 @@ def create(body: AuthorizationRequest,
 
 ## 5. Autorisation médicale (SEC-13) et accès résumé (SEC-14)
 
+> **Portage (§3 du CHANGELOG_USECASE).** L'autorisation est désormais **liée** au
+> dossier + **agent désigné** + **hôpital** + **finalité**, **expire à 10 min**,
+> et sa consommation est **séparée** de sa vérification (une mauvaise qualité ne
+> doit pas consommer). Le résumé n'accepte **plus** de décision du client : la
+> décision et le `candidate_id` sont relus depuis la **provenance** de la
+> recherche.
+
 | Méthode | Signature | Renvoie |
 |---|---|---|
-| `services.authz.create_search_authorization` | `(doctor: Actor, case_id, medical_reason, *, ttl=None, now=None)` | `authorization_id` |
-| `services.authz.require_search_authorization` | `(case_id, authorization_id, agent: Actor, *, now=None)` | `Row` (consomme, usage unique atomique) |
-| `services.authz.request_summary_access` | `(doctor: Actor, case_id, candidate_id, *, decision, reason, ttl=None, now=None)` | `grant_id` |
-| `services.authz.can_read_summary` | `(actor: Actor, case_id, candidate_id, grant_id, *, now=None)` | `bool` |
+| `authz.create_search_authorization` | `(doctor: Actor, case_id, medical_reason, *, agent_id=None, hospital_id=None, purpose=…, pending=False, ttl=None, now=None)` | `authorization_id` (refuse si `agent_id == doctor.staff_id`) |
+| `authz.verify_search_authorization` | `(case_id, authorization_id, agent: Actor, *, now=None)` | `Row` — **lecture seule, ne consomme pas** (contrôle qualité possible après) |
+| `authz.consume_search_authorization` | `(case_id, authorization_id, agent: Actor, *, now=None)` | `Row` — **consommation atomique** (usage unique) |
+| `authz.require_search_authorization` | `(case_id, authorization_id, agent: Actor, *, now=None)` | compat : verify **puis** consume |
+| `authz.record_search_result` | `(agent: Actor, case_id, *, authorization_id, candidate_id, decision, candidate_consent, now=None)` | — (provenance du résultat) |
+| `authz.request_summary_access` | `(doctor: Actor, case_id, candidate_id, *, reason, ttl=None, now=None)` | `grant_id` — **relit** décision/candidat depuis la provenance, **sans** confiance au client |
+| `authz.can_read_summary` | `(actor: Actor, case_id, candidate_id, grant_id, *, now=None)` | `bool` |
 
 - `create_search_authorization` : médecin actif + MFA, justification non vide,
-  expiration courte, statut `active`.
-- `require_search_authorization` : **consommation atomique** (`UPDATE … WHERE
-  status='active' …` + `rowcount==1`), vérifiée **avant toute extraction**.
-- `request_summary_access` : exige `decision == "candidate"` (candidat non
-  ambigu). Seconde décision distincte ; ne confirme jamais l'identité.
+  **séparation autorise/capture** (refus si le médecin se désigne agent),
+  statuts `pending|active|consumed|expired|revoked`.
+- Flux d'urgence : **contrôle qualité** (projection BioHash) → `verify_…` →
+  `consume_…` **atomique** → moteur. Une capture rejetée **ne consomme pas**.
+- `request_summary_access` : le serveur vérifie que le candidat **provient de ce
+  dossier** et a **consenti** ; il refuse sinon (`SUMMARY_ACCESS_DENIED`).
+  Seconde décision distincte ; ne confirme jamais l'identité.
 
 ## 6. Audit (SEC-07/08)
 
@@ -202,3 +221,21 @@ Corps de réponse : `{"schema_version": "1.0", "error": {"code": ..., "message":
 - Toujours appeler `require_search_authorization` **avant** le moteur.
 - Le frontend ne reçoit ni gabarit, ni photo, ni galerie complète ; un candidat
   reste `unconfirmed`.
+
+## 11. BioHash et services métier (modules ajoutés)
+
+Le portage implémente côté métier (hors E2, sans modifier `fusion/` ni l'extracteur
+`biometrics/face.py`) :
+
+| Module | Rôle |
+|---|---|
+| `biohash/core.py` | `BioHashProjector.from_key` (projection aléatoire dérivée HKDF de la clé hôpital), `project` (binarisation par signe), `hamming_similarity` |
+| `biohash/config.py` | `load_hospital_key` (env `BIOHASH_HOSPITAL_KEY` ou `secrets/biohash_hospital.key`, **jamais** en base ni en code) |
+| `biohash/search.py` | recherche 1:N **dans l'espace BioHash** (Hamming), références actives uniquement |
+| `biometrics/fingerprint.py` | **FingerCode** (banc de filtres de Gabor), moteur empreinte E1 manquant |
+| `enrollment/service.py` | consentement (opt-in/opt-out), qualité, projection BioHash, chiffrement, pseudonyme ; révocation **supprime le BioHash** |
+| `emergency/service.py` | parcours d'urgence complet (ouverture → verify/consume → recherche BioHash → fusion → provenance → résumé) |
+
+**Invariant** : la comparaison se fait toujours dans l'espace BioHash ; un BioHash
+d'une clé n'est pas comparable à celui d'une autre. Le gabarit brut est **projeté
+puis effacé** ; seul le BioHash **chiffré** est conservé.
