@@ -81,3 +81,14 @@ bruts) **n'est pas modifié** pour ne pas casser l'extracteur ni ses tests ; la
 recherche de galerie en espace BioHash est fournie par le nouveau module
 `biohash/search.py`, utilisé par le parcours urgence. L'extracteur
 `biometrics/face.py` reste la source des embeddings, projetés ensuite en BioHash.
+
+### Phase 3 — `backend/app/biometrics/fingerprint.py` (moteur E1 manquant, §4.3)
+
+| Fichier | Rôle | Test(s) |
+|---|---|---|
+| `biometrics/fingerprint.py` | Empreinte → **FingerCode** (banque de filtres de **Gabor** 8 orientations, tessellation 5 bandes × 16 secteurs → vecteur fixe **640**) → prêt pour BioHash. Contrôle qualité (avant-plan, contraste, taille). | `biometrics/test_fingerprint.py` (taille fixe, déterminisme, pouvoir discriminant, qualité, sérialisation, chemin PNG) |
+| `requirements-e1.txt` | Dépendances E1/BioHash (numpy/scipy/scikit-image/Pillow), **sans** torch | — |
+
+Nouveau fichier (E1 était absent du v2.5) : **n'altère pas** E3. **10 tests,
+couverture 94 %**, `ruff`/`bandit` propres. Point de référence estimé par
+centroïde de l'avant-plan (simplification honnête documentée dans le module).
