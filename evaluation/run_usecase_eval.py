@@ -79,7 +79,10 @@ def _extract_features(manifest: dict):
     )
 
     engine = FaceEngine()
-    lfw = fetch_lfw_people(min_faces_per_person=3, resize=0.5)
+    # Réutilise le même min_faces que prepare_data : sinon les face_image_indices
+    # du manifeste pointeraient vers un LFW de taille/ordre différents.
+    min_faces = int(manifest.get("min_faces", 3))
+    lfw = fetch_lfw_people(min_faces_per_person=min_faces, resize=0.5)
 
     face = {"enroll": {}, "queries": [], "quality": [0, 0]}
     finger = {"enroll": {}, "queries": [], "quality": [0, 0]}

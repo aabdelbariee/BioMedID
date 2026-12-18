@@ -191,3 +191,22 @@ uniquement). PDF rendu et vérifié (accents, tableaux, semi-graphiques corrects
 **État des tests après Phase 9** : **284 tests passés** hors visage. Les tests
 visage (`test_face*`) exigent `torch`/`facenet-pytorch` (absents ici) : baseline
 inchangée.
+
+### Phase 10 — Corrections suite à la revue de code
+
+| Sévérité | Correction | Fichier | Test |
+|---|---|---|---|
+| important | Une capture de **mauvaise qualité/format** (`FingerprintError`/`BioHashError`) renvoyait un **500**. Convertie en `InputValidationError` (**422**) au bord API ; l'extraction précédant la consommation, l'autorisation **n'est pas épuisée** | `api/main.py` (`_captures_from_uploads`) | `test_api_smoke.py::test_capture_mauvaise_qualite_renvoie_422_pas_500` |
+| important | Les colonnes ajoutées (`agent_id`/`hospital_id`/`purpose`) n'étaient **pas migrées** sur une base préexistante (`CREATE TABLE IF NOT EXISTS` seul). Ajout d'une **migration idempotente** `ADD COLUMN` | `security/db.py` (`_migrate_added_columns`) | `test_db_migration.py` |
+| nit | En-tête `X-Timestamp` non numérique → **500**. Parse sécurisé → **422** | `api/main.py` (`_parse_timestamp`) | `test_api_smoke.py::test_horodatage_non_numerique_renvoie_422` |
+| nit | L'éval réutilise désormais le `min_faces` du manifeste (indices LFW cohérents) au lieu d'un `3` codé en dur | `scripts/prepare_data.py`, `evaluation/run_usecase_eval.py` | — |
+
+Nits **non corrigés** (justifiés) : (a) `emergency/service.py` enregistre la
+provenance avant la revérification de statut dans `_update_case` — déclencheur
+**impossible** (la galerie ne renvoie que des patients actifs dans le même appel),
+code défensif ; (b) `access.py::run_authorized_search` lèverait sur une décision
+de moteur hors `{candidate, inconclusive}` — le moteur E3 réel ne renvoie que ces
+deux valeurs (la nuance est portée par `reason_code`).
+
+**État des tests après Phase 10** : **288 tests passés** hors visage.
+`ruff`/`bandit` propres sur le code modifié.

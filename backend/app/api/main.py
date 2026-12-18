@@ -21,6 +21,8 @@ from fastapi.staticfiles import StaticFiles
 
 from backend.app.api.extractors import BiometricExtractors
 from backend.app.biohash.config import BioHashSettings
+from backend.app.biohash.core import BioHashError
+from backend.app.biometrics.fingerprint import FingerprintError
 from backend.app.db.base import open_app_db
 from backend.app.db.models import EmergencyCase as EmergencyCaseRow
 from backend.app.emergency.service import EmergencyService
@@ -59,17 +61,36 @@ def build_app_context_from_env(hospital_id: str = "HOP_DEMO") -> AppContext:
 
 async def _captures_from_uploads(ctx: AppContext, face: UploadFile | None,
                                  fingerprint: UploadFile | None) -> dict:
-    """Extrait les vecteurs des images soumises puis **efface** les octets bruts."""
+    """Extrait les vecteurs des images soumises puis **efface** les octets bruts.
+
+    Une capture de **mauvaise qualité ou de format invalide** (``FingerprintError``,
+    ``BioHashError``) est convertie en ``InputValidationError`` (422, rejet propre)
+    plutôt qu'en 500 : l'agent peut recapturer, et — l'extraction précédant la
+    consommation de l'autorisation — un rejet qualité **ne consomme pas** celle-ci.
+    """
     captures: dict = {}
-    if face is not None and face.filename:
-        data = await face.read()
-        captures["face"] = ctx.extractors.extract_face(data, face.content_type or "image/png")
-        data = b""  # capture brute effacée
-    if fingerprint is not None and fingerprint.filename:
-        data = await fingerprint.read()
-        captures["fingerprint"] = ctx.extractors.extract_fingerprint(data, fingerprint.content_type or "image/png")
-        data = b""
+    try:
+        if face is not None and face.filename:
+            data = await face.read()
+            captures["face"] = ctx.extractors.extract_face(data, face.content_type or "image/png")
+            data = b""  # capture brute effacée
+        if fingerprint is not None and fingerprint.filename:
+            data = await fingerprint.read()
+            captures["fingerprint"] = ctx.extractors.extract_fingerprint(
+                data, fingerprint.content_type or "image/png")
+            data = b""
+    except (FingerprintError, BioHashError) as exc:
+        raise InputValidationError(f"Qualité ou format de capture insuffisant : {exc}") from exc
     return captures
+
+
+def _parse_timestamp(raw: str) -> float:
+    """Convertit l'en-tête ``X-Timestamp`` en float ; en-tête non numérique ->
+    ``InputValidationError`` (422) plutôt qu'un 500 non maîtrisé."""
+    try:
+        return float(raw)
+    except (TypeError, ValueError) as exc:
+        raise InputValidationError("En-tête X-Timestamp invalide") from exc
 
 
 def create_app(ctx: AppContext) -> FastAPI:
@@ -140,7 +161,7 @@ def create_app(ctx: AppContext) -> FastAPI:
         result = ctx.emergency.run_emergency_search(
             actor, case_id=case_id, authorization_id=authorization_id, query_captures=captures,
             nonce=request.headers.get("X-Request-Id", ""),
-            timestamp=float(request.headers.get("X-Timestamp", "0")),
+            timestamp=_parse_timestamp(request.headers.get("X-Timestamp", "")),
         )
         return {
             "case_id": result.case_id, "decision": result.decision, "outcome": result.outcome,

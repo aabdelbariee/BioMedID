@@ -106,6 +106,7 @@ def build_manifest(n_faces: int, seed: int, min_faces: int) -> dict:
     manifest = {
         "schema": "biomedid-chimeric-v1",
         "seed": seed,
+        "min_faces": min_faces,          # réutilisé tel quel par run_usecase_eval (indices LFW cohérents)
         "note": "Identités CHIMÉRIQUES (visage LFW + doigt FVC2002), étiquetées 'chimeric'. "
                 "Données réelles ; aucun score ni image fabriqués.",
         "gallery_size_target": n_faces,

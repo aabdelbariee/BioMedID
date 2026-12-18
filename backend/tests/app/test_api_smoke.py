@@ -168,3 +168,34 @@ def test_face_sans_moteur_renvoie_503(client_ctx):
                     data={"consent": "true", "notice_version": "v1"},
                     files={"face": ("face.png", _fingerprint_png(1), "image/png")})
     assert r.status_code == 503  # moteur visage indisponible (torch absent)
+
+
+def _flat_png() -> bytes:
+    """Image uniforme : décodable mais rejetée par le contrôle qualité FingerCode."""
+    buf = io.BytesIO()
+    Image.fromarray(np.full((200, 200), 127, dtype=np.uint8), mode="L").save(buf, format="PNG")
+    return buf.getvalue()
+
+
+def test_capture_mauvaise_qualite_renvoie_422_pas_500(client_ctx):
+    # Un rejet qualité à l'extraction doit être un 422 propre (recapture possible),
+    # pas un 500 ; l'extraction précédant la consommation, l'autorisation n'est pas épuisée.
+    client, secrets = client_ctx
+    enr = _login(client, secrets, Role.ENROLLMENT_AGENT)
+    r = client.post("/enrollments", headers=_h(enr),
+                    data={"consent": "true", "notice_version": "v1"},
+                    files={"fingerprint": ("f.png", _flat_png(), "image/png")})
+    assert r.status_code == 422
+    assert r.json()["error"]["code"] == "INVALID_INPUT"
+
+
+def test_horodatage_non_numerique_renvoie_422(client_ctx):
+    client, secrets = client_ctx
+    agent = _login(client, secrets, Role.EMERGENCY_AGENT)
+    headers = _h(agent)
+    headers["X-Timestamp"] = "pas-un-nombre"
+    r = client.post("/emergencies/search", headers=headers,
+                    data={"case_id": "CASE_T", "authorization_id": "AUTH_x"},
+                    files={"fingerprint": ("q.png", _fingerprint_png(1), "image/png")})
+    assert r.status_code == 422
+    assert r.json()["error"]["code"] == "INVALID_INPUT"
