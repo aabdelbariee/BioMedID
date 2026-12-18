@@ -140,3 +140,23 @@ confirmé** → 2e décision → résumé → audit. **5 tests d'intégration AP
 `ruff`/`bandit` propres, `frontend/app.js` valide (`node --check`).
 
 **État des tests après Phase 6** : **278 tests passés** hors visage.
+
+### Phase 7 — Données réelles + harnais d'évaluation (§5)
+
+| Fichier | Rôle | Test(s) |
+|---|---|---|
+| `evaluation/usecase/metrics.py` | Métriques **pures** : FAR/FRR, EER, rang-1, taux de rejet qualité | `evaluation/test_eval_usecase.py` |
+| `evaluation/usecase/experiment.py` | Protocole : scoring brut (cosinus) ou BioHash (Hamming), scénarios de clé (légitime/mauvaise/compromise), fusion score-level | `evaluation/test_eval_usecase.py` |
+| `evaluation/run_usecase_eval.py` | Entrée exécutable : extrait features (FaceNet + FingerCode), lance 12+ expériences, écrit `docs/results/usecase_metrics.csv` + figures ; **scaffold « à mesurer »** si prérequis absents | — (script) |
+| `scripts/prepare_data.py` | Construit le **manifeste chimérique** (LFW auto + FVC2002 manuel) ; **n'invente aucune donnée**, annonce ce qui manque | — (script) |
+| `data/README.md` | Où déposer FVC2002/LFW/Yale, licences à annoter | — |
+| `docs/results/README.md` + `usecase_metrics.csv` | Plan d'expériences + scaffold honnête (tout « à mesurer ») | — |
+| `.gitignore` | `data/*` ignoré sauf `README.md` ; manifeste jamais commité | — |
+
+**Réalité de cet environnement** : `torch`/`facenet-pytorch` et FVC2002 absents →
+les métriques réelles restent **« à mesurer »** (aucun chiffre fabriqué). Les
+**calculs** sont prouvés corrects par **5 tests** sur vecteurs synthétiques
+étiquetés (clé légitime discrimine ; mauvaise clé effondre la reconnaissance ;
+fusion combine les modalités). `ruff`/`bandit` propres.
+
+**État des tests après Phase 7** : **283 tests passés** hors visage.
