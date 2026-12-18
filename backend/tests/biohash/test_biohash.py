@@ -159,6 +159,32 @@ def test_recherche_format_incompatible_refuse():
         search_gallery_biohash(p.project(_rng_vec(10)), refs, expected_format=fmt)
 
 
+def test_recherche_entrees_mal_formees_refusees():
+    p, fmt, _enrolled, refs = _gallery()
+    good = p.project(_rng_vec(10))
+    # Requête non binaire.
+    with pytest.raises(BioHashError):
+        search_gallery_biohash("pas-des-bytes", refs, expected_format=fmt)
+    # Galerie absente.
+    with pytest.raises(BioHashError):
+        search_gallery_biohash(good, None, expected_format=fmt)
+    # Référence non-dict.
+    with pytest.raises(BioHashError):
+        search_gallery_biohash(good, [["pas", "un", "dict"]], expected_format=fmt)
+    # Statut invalide.
+    with pytest.raises(BioHashError):
+        search_gallery_biohash(good, [{"patient_id": "P", "status": "zombie",
+                                       "biohash_code": good, "template_format": fmt}], expected_format=fmt)
+    # Identifiant patient invalide.
+    with pytest.raises(BioHashError):
+        search_gallery_biohash(good, [{"patient_id": "", "status": "active",
+                                       "biohash_code": good, "template_format": fmt}], expected_format=fmt)
+    # Code BioHash manquant.
+    with pytest.raises(BioHashError):
+        search_gallery_biohash(good, [{"patient_id": "P", "status": "active",
+                                       "biohash_code": None, "template_format": fmt}], expected_format=fmt)
+
+
 # --- Chargement de la clé (env / fichier), jamais en base ni en code ---
 def test_load_key_depuis_env():
     env = {ENV_VAR: base64.b64encode(b"x" * 32).decode()}

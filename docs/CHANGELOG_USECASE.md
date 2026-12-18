@@ -174,3 +174,20 @@ fusion combine les modalités). `ruff`/`bandit` propres.
 
 **État des tests après Phase 8** : inchangé (**283** hors visage ; documentation
 uniquement). PDF rendu et vérifié (accents, tableaux, semi-graphiques corrects).
+
+### Phase 9 — Contrôle qualité final (§7)
+
+- **Aucun secret / `.env` / `*.db` / donnée biométrique / template dans Git** :
+  vérifié par `git ls-files` (seul `data/README.md` sous `data/`).
+- **Couverture** (objectif ≥ 85 %) : `security/` 95 %, `emergency/` 97 %,
+  `biohash/` 93 % (dont `search.py` porté à 100 % par un test de branches
+  d'erreur), `enrollment/` 95 %. **TOTAL 95 %**.
+- **ruff / bandit propres** sur tout le code ajouté/modifié (les 18 avertissements
+  `ruff` restants sont dans des scripts `evaluation/*.py` **préexistants** — base
+  de référence inchangée, non touchée). **Bandit : aucun problème.**
+- **Baseline non dégradée** : les 139 tests sécurité et 70 tests fusion de départ
+  restent verts.
+
+**État des tests après Phase 9** : **284 tests passés** hors visage. Les tests
+visage (`test_face*`) exigent `torch`/`facenet-pytorch` (absents ici) : baseline
+inchangée.
