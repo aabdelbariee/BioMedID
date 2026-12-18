@@ -104,3 +104,24 @@ Implémente **§3.e** (l'agent d'enrôlement crée/gère le consentement ;
 l'administrateur suspend/réactive/révoque) et **§3.f** (statuts actif/suspendu/
 révoqué ; la **révocation supprime le BioHash** : `encrypted_blob`/`nonce`/
 `key_version` mis à NULL). **11 tests, couverture 96 %**, `ruff`/`bandit` propres.
+
+### Phase 5 — `backend/app/emergency/` (parcours UC-02 complet, §4.5)
+
+| Fichier | Rôle | Test(s) |
+|---|---|---|
+| `emergency/service.py` | Parcours urgence : ouverture dossier → autorisation médecin (sécurité) → **capture + qualité** → **anti-rejeu** → **vérification** puis **consommation atomique** (seulement si capture exploitable, §3.b) → **recherche 1:N BioHash** → **fusion** (E3 réutilisée) → libellé de résultat → provenance → dossier/identité temporaire ; 2e décision (résumé minimal) ; alternative non biométrique (saisie manuelle). | `app/test_emergency.py` |
+
+Résultat **toujours non confirmé** et parmi « candidat non confirmé » /
+« non concluant » / « désaccord » / « ambigu ». Mode **dégradé** (une modalité,
+seuil plus strict). Prouve : correspondance, non concluant → **identité
+temporaire**, désaccord, dégradé, **mauvaise capture ⇒ autorisation non
+consommée**, agent non désigné refusé, 2e décision + résumé. **7 tests,
+couverture 97 %**, `ruff`/`bandit` propres.
+
+> Seuils (`DEFAULT_THRESHOLD`, `DEGRADED_THRESHOLD`, marges, poids) **provisoires**,
+> à valider sur données réelles (« à mesurer ») — documentés dans le module.
+> `fusion/` et `biometrics/face.py` (E3) **réutilisés sans modification**.
+
+**État des tests après Phase 5** : **273 tests passés** hors visage (sécurité +
+biohash + empreinte + app + fusion). Les tests visage (`test_face*`) nécessitent
+`torch`/`facenet-pytorch`, non installés dans cet environnement (baseline inchangée).
